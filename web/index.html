@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Otimizador do Notebook</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">ON</div>
+        <div class="brand-text">
+          <strong>Otimizador</strong>
+          <span>do Notebook</span>
+        </div>
+      </div>
+
+      <p class="nav-label">Ferramentas</p>
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-page="dashboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-page="limpeza">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6M14 11v6"/></svg>
+          <span>Limpeza</span>
+        </button>
+        <button class="nav-item" data-page="memoria">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+          <span>Memória</span>
+        </button>
+        <button class="nav-item" data-page="disco">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.4"/><path d="M3 14h18"/><path d="M8 18h.01M12 18h.01"/></svg>
+          <span>Disco</span>
+        </button>
+        <button class="nav-item" data-page="processos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          <span>Processos</span>
+        </button>
+        <button class="nav-item" data-page="sobre">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>
+          <span>Sobre</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="admin-badge" data-bind="admin-badge">–</span>
+        <span class="version">v2.0.0 · Windows</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-text">
+          <h1 id="page-title">Dashboard</h1>
+          <p id="page-subtitle">Visão geral do seu notebook em tempo real</p>
+        </div>
+        <div class="status" id="status">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status-text">Conectando…</span>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- ========================= Dashboard ========================= -->
+        <section class="page active" id="page-dashboard">
+          <div class="grid">
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+                  </span>
+                  <h3>CPU</h3>
+                </div>
+                <span class="chip" data-bind="cpu-cores">–</span>
+              </header>
+              <div class="metric">
+                <strong data-bind="cpu-percent">–</strong><span class="metric-unit">%</span>
+              </div>
+              <div class="bar"><div class="bar-fill" data-bar="cpu"></div></div>
+              <p class="muted" data-bind="cpu-detail">Lendo o processador…</p>
+            </article>
+
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 8v8M17 8v8"/></svg>
+                  </span>
+                  <h3>Memória RAM</h3>
+                </div>
+                <span class="chip" data-bind="ram-used">–</span>
+              </header>
+              <div class="metric">
+                <strong data-bind="ram-percent">–</strong><span class="metric-unit">%</span>
+              </div>
+              <div class="bar"><div class="bar-fill" data-bar="ram"></div></div>
+              <canvas class="spark" data-spark="ram" height="52"></canvas>
+              <p class="muted" data-bind="ram-detail">Lendo a memória…</p>
+            </article>
+
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 0 1 14 0"/><path d="M8.5 15a3.5 3.5 0 0 1 7 0"/><circle cx="12" cy="18" r="1"/></svg>
+                  </span>
+                  <h3>Conexão</h3>
+                </div>
+                <span class="chip">opcional</span>
+              </header>
+              <div class="metric">
+                <strong data-bind="ping-value">–</strong><span class="metric-unit">ms</span>
+              </div>
+              <p class="muted" data-bind="ping-detail">Verificando a conexão…</p>
+            </article>
+
+            <article class="card span-8">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.4"/><path d="M3 14h18"/></svg>
+                  </span>
+                  <h3>Disco</h3>
+                </div>
+                <span class="chip" data-bind="disk-count">–</span>
+              </header>
+              <div class="stack" data-list="disks-dashboard"></div>
+            </article>
+
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/></svg>
+                  </span>
+                  <h3>Lixeira</h3>
+                </div>
+                <span class="chip">sistema</span>
+              </header>
+              <div class="metric"><strong data-bind="trash-size">–</strong></div>
+              <p class="muted" data-bind="trash-items">Consultando…</p>
+              <button class="btn btn-danger" data-action="empty_trash">
+                <span class="btn-label">Esvaziar lixeira</span>
+              </button>
+            </article>
+
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                  </span>
+                  <h3>Temporários</h3>
+                </div>
+                <span class="chip" data-bind="temp-files">–</span>
+              </header>
+              <div class="metric"><strong data-bind="temp-size">–</strong></div>
+              <p class="muted">%TEMP% e C:\Windows\Temp</p>
+              <button class="btn btn-danger" data-action="clean_temp">
+                <span class="btn-label">Limpar temporários</span>
+              </button>
+            </article>
+
+            <article class="card span-8">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+                  </span>
+                  <h3>Top 5 processos por RAM</h3>
+                </div>
+                <span class="chip">tempo real</span>
+              </header>
+              <ul class="proc-list" data-list="top-processes"></ul>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                  </span>
+                  <h3>Atividades recentes</h3>
+                </div>
+                <span class="chip">log</span>
+              </header>
+              <ul class="log-list" data-list="log-list"></ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Limpeza ========================= -->
+        <section class="page" id="page-limpeza">
+          <div class="grid">
+            <article class="card span-6">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/></svg>
+                  </span>
+                  <h3>Lixeira do Windows</h3>
+                </div>
+                <span class="chip">sistema</span>
+              </header>
+              <div class="metric metric-lg"><strong data-bind="trash-size">–</strong></div>
+              <p class="muted" data-bind="trash-items">Consultando…</p>
+              <div class="card-actions">
+                <button class="btn btn-danger" data-action="empty_trash">
+                  <span class="btn-label">Esvaziar lixeira</span>
+                </button>
+              </div>
+              <p class="note">A lixeira é esvaziada de forma permanente. Não é possível desfazer.</p>
+            </article>
+
+            <article class="card span-6">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                  </span>
+                  <h3>Arquivos temporários</h3>
+                </div>
+                <span class="chip" data-bind="temp-files">–</span>
+              </header>
+              <div class="metric metric-lg"><strong data-bind="temp-size">–</strong></div>
+              <p class="muted">Somente %TEMP% e C:\Windows\Temp.</p>
+              <div class="card-actions">
+                <button class="btn btn-danger" data-action="clean_temp">
+                  <span class="btn-label">Limpar temporários</span>
+                </button>
+              </div>
+              <p class="note">Arquivos em uso, protegidos ou recém-criados são ignorados.</p>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                  </span>
+                  <h3>Pastas temporárias medidas</h3>
+                </div>
+                <span class="chip">atualiza a cada 30 s</span>
+              </header>
+              <div class="stack" data-list="temp-folders"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Memória ========================= -->
+        <section class="page" id="page-memoria">
+          <div class="grid">
+            <article class="card span-8">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 8v8M17 8v8"/></svg>
+                  </span>
+                  <h3>Uso de memória</h3>
+                </div>
+                <span class="chip" data-bind="ram-percent">–</span>
+              </header>
+              <div class="bar bar-lg"><div class="bar-fill" data-bar="ram"></div></div>
+              <canvas class="spark spark-lg" data-spark="ram" height="84"></canvas>
+              <div class="stat-row">
+                <div class="stat"><span>Total</span><strong data-bind="ram-total">–</strong></div>
+                <div class="stat"><span>Em uso</span><strong data-bind="ram-used">–</strong></div>
+                <div class="stat"><span>Disponível</span><strong data-bind="ram-available">–</strong></div>
+              </div>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="free_ram">
+                  <span class="btn-label">Liberar RAM</span>
+                </button>
+              </div>
+              <p class="note">A otimização reduz o working set dos processos acessíveis; nenhum processo é encerrado. Sem privilégio de administrador o ganho é limitado.</p>
+            </article>
+
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+                  </span>
+                  <h3>Top 5 por RAM</h3>
+                </div>
+              </header>
+              <ul class="proc-list" data-list="top-processes"></ul>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                  </span>
+                  <h3>Atividades recentes</h3>
+                </div>
+                <span class="chip">log</span>
+              </header>
+              <ul class="log-list" data-list="log-list"></ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Disco ========================= -->
+        <section class="page" id="page-disco">
+          <div class="grid">
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.4"/><path d="M3 14h18"/></svg>
+                  </span>
+                  <h3>Unidades conectadas</h3>
+                </div>
+                <span class="chip" data-bind="disk-count">–</span>
+              </header>
+              <div class="stack" data-list="disks-full"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Processos ========================= -->
+        <section class="page" id="page-processos">
+          <div class="grid">
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
+                  </span>
+                  <h3>Processos por uso de RAM</h3>
+                </div>
+                <span class="chip" data-bind="proc-count">–</span>
+              </header>
+              <div class="table-wrap">
+                <table class="proc-table">
+                  <thead>
+                    <tr>
+                      <th>Processo</th>
+                      <th>PID</th>
+                      <th class="num">RAM</th>
+                      <th class="col-bar">Consumo relativo</th>
+                    </tr>
+                  </thead>
+                  <tbody data-list="process-table"></tbody>
+                </table>
+              </div>
+              <p class="note">Lista atualizada a cada ~2 segundos, ordenada por memória residente (RSS).</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Sobre ========================= -->
+        <section class="page" id="page-sobre">
+          <div class="grid">
+            <article class="card span-8">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>
+                  </span>
+                  <h3>Otimizador do Notebook</h3>
+                </div>
+                <span class="chip">v2.0.0</span>
+              </header>
+              <p class="text">
+                Utilitário de manutenção para Windows 10/11 com interface moderna
+                em HTML/CSS/JS renderizada pelo pywebview. Tudo roda localmente,
+                sem internet obrigatória e sem enviar dados para lugar nenhum.
+              </p>
+              <div class="info-grid">
+                <div class="info"><span>Interface</span><strong>pywebview + WebView2</strong></div>
+                <div class="info"><span>Backend</span><strong>Python + psutil</strong></div>
+                <div class="info"><span>Empacotamento</span><strong>PyInstaller (um EXE)</strong></div>
+                <div class="info"><span>Idioma</span><strong>Português do Brasil</strong></div>
+                <div class="info"><span>Privilégios</span><strong data-bind="admin-badge">–</strong></div>
+                <div class="info"><span>Versão</span><strong>2.0.0</strong></div>
+              </div>
+            </article>
+
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg>
+                  </span>
+                  <h3>Segurança</h3>
+                </div>
+                <ul class="check-list">
+                  <li>Nada destrutivo acontece sem confirmação.</li>
+                  <li>A limpeza só toca %TEMP% e C:\Windows\Temp; a raiz nunca é removida.</li>
+                  <li>Links e junções não são seguidos.</li>
+                  <li>Arquivos em uso ou com menos de 5 minutos são ignorados.</li>
+                  <li>A liberação de RAM não encerra processos.</li>
+                </ul>
+              </article>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>
