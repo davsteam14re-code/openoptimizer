@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Otimizador do Notebook - aplicativo desktop moderno.
+"""OpenOptimizer (Otimizador do Notebook) - aplicativo desktop moderno.
 
 A interface (HTML/CSS/JS em ``web/``) é renderizada pelo pywebview e as
 operações de sistema ficam em ``backend.py``.
@@ -14,8 +14,10 @@ Uso:
 from __future__ import annotations
 
 import importlib.metadata
+import os
 import platform
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -27,14 +29,28 @@ import psutil
 
 import backend
 
-APP_NAME = "Otimizador do Notebook"
-APP_VERSION = "2.0.0"
+APP_NAME = "OpenOptimizer"
+APP_SUBTITLE = "Otimizador do Notebook"
+APP_VERSION = "2.1.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
 TRASH_TTL = 5.0
 TEMP_TTL = 30.0
 PING_TTL = 10.0
+POWER_TTL = 30.0
+THUMBS_TTL = 30.0
+SCORE_TTL = 20.0
+DEFENDER_TTL = 60.0
+THREATS_TTL = 120.0
+SUSPICIOUS_TTL = 30.0
+DNS_TTL = 30.0
+DISPLAY_TTL = 60.0
+SYSTEM_TTL = 120.0
+APPX_TTL = 300.0
+UPDATES_TTL = 120.0
+SIGNATURE_TTL = 300.0
+PROCESS_TTL = 2.5
 
 # Recursos embarcados no executável ficam em sys._MEIPASS (PyInstaller).
 if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
@@ -85,6 +101,21 @@ class _TTLCache:
         with self._lock:
             self._entries.pop(key, None)
 
+    def get_sync(self, key: str, ttl: float, compute):
+        """Versão síncrona para consultas sob demanda (páginas internas)."""
+        now = time.monotonic()
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is not None and now - entry[0] < ttl:
+                return entry[1]
+        try:
+            value = compute()
+        except Exception as exc:
+            value = {"error": str(exc)}
+        with self._lock:
+            self._entries[key] = (time.monotonic(), value)
+        return value
+
 
 # ---------------------------------------------------------------------------
 # API exposta ao JavaScript
@@ -99,6 +130,9 @@ class API:
         self._busy: set[str] = set()
         self._cache = _TTLCache()
         self._started = time.time()
+        self._proc_lock = threading.Lock()
+        self._proc_prev: dict[int, dict[tuple[int, float], tuple[float, float]]] = {}
+        self._proc_cache: dict[int, tuple[float, dict]] = {}
         self._add_log("INFO", f"{APP_NAME} v{APP_VERSION} iniciado.")
         if not backend.is_admin():
             self._add_log(
@@ -121,6 +155,7 @@ class API:
         return {
             "app": {
                 "name": APP_NAME,
+                "subtitle": APP_SUBTITLE,
                 "version": APP_VERSION,
                 "admin": backend.is_admin(),
                 "uptime": int(time.time() - self._started),
@@ -132,6 +167,9 @@ class API:
             "trash": self._trash(),
             "temp": self._temp(),
             "ping": self._ping(),
+            "power": self._power(),
+            "thumbs": self._thumbs(),
+            "score": self._score(),
             "processes": self._processes(limit),
             "busy": self._busy_snapshot(),
         }
@@ -166,16 +204,21 @@ class API:
     @staticmethod
     def _ram() -> dict:
         try:
-            vm = psutil.virtual_memory()
-            return {
-                "total": vm.total,
-                "used": vm.used,
-                "available": vm.available,
-                "percent": vm.percent,
-                "error": None,
-            }
+            return backend.memory_info()
         except Exception as exc:
-            return {"total": 0, "used": 0, "available": 0, "percent": 0.0, "error": str(exc)}
+            return {
+                "total": 0,
+                "used": 0,
+                "available": 0,
+                "percent": 0.0,
+                "swap_total": 0,
+                "swap_used": 0,
+                "swap_percent": 0.0,
+                "commit_total": None,
+                "commit_used": None,
+                "pressure": "normal",
+                "error": str(exc),
+            }
 
     @staticmethod
     def _disks() -> dict:
@@ -197,12 +240,35 @@ class API:
         except Exception as exc:
             return {"items": [], "error": str(exc)}
 
-    @staticmethod
-    def _processes(limit: int) -> dict:
+    def _processes(self, limit: int) -> dict:
+        now = time.monotonic()
+        with self._proc_lock:
+            cached = self._proc_cache.get(limit)
+        if cached is not None and now - cached[0] < PROCESS_TTL:
+            return cached[1]
         try:
-            return {"items": backend.top_ram_processes(limit), "error": None}
+            items = backend.top_ram_processes(limit)
         except Exception as exc:
             return {"items": [], "error": str(exc)}
+        cpu_total = (psutil.cpu_count(logical=True) or 1) * 100.0
+        with self._proc_lock:
+            previous = self._proc_prev.setdefault(limit, {})
+            current: dict[tuple[int, float], tuple[float, float]] = {}
+            for item in items:
+                cpu_time = item.pop("cpu_time", None)
+                create_time = item.pop("create_time", None)
+                key = (int(item["pid"]), float(create_time or 0))
+                old = previous.get(key)
+                percent = 0.0
+                if old is not None and cpu_time is not None and now > old[1]:
+                    percent = max(0.0, (cpu_time - old[0]) / (now - old[1]) * 100.0)
+                item["cpu"] = round(min(percent, cpu_total), 1)
+                if cpu_time is not None:
+                    current[key] = (cpu_time, now)
+            self._proc_prev[limit] = current
+            result = {"items": items, "error": None}
+            self._proc_cache[limit] = (now, result)
+        return result
 
     def _trash(self) -> dict:
         value = self._cache.get("trash", TRASH_TTL, self._measure_trash)
@@ -251,7 +317,79 @@ class API:
         except Exception as exc:
             return {"pending": False, "ok": False, "ms": None, "error": str(exc)[:160]}
 
+    def _power(self) -> dict:
+        value = self._cache.get("power", POWER_TTL, self._measure_power)
+        if value is None:
+            return {
+                "pending": True,
+                "name": None,
+                "guid": None,
+                "high_performance": False,
+                "admin": backend.is_admin(),
+                "error": None,
+            }
+        return value
+
+    @staticmethod
+    def _measure_power() -> dict:
+        try:
+            return {"pending": False, **backend.power_plan(), "error": None}
+        except Exception as exc:
+            return {
+                "pending": False,
+                "name": None,
+                "guid": None,
+                "high_performance": False,
+                "admin": backend.is_admin(),
+                "error": str(exc),
+            }
+
+    def _thumbs(self) -> dict:
+        value = self._cache.get("thumbs", THUMBS_TTL, self._measure_thumbs)
+        if value is None:
+            return {
+                "pending": True,
+                "bytes": None,
+                "files": None,
+                "path": backend.thumbnail_cache_root(),
+                "error": None,
+            }
+        return value
+
+    @staticmethod
+    def _measure_thumbs() -> dict:
+        try:
+            info = backend.thumbnail_cache_overview()
+            return {
+                "pending": False,
+                "bytes": info["bytes"],
+                "files": info["files"],
+                "path": info["path"],
+                "error": None,
+            }
+        except Exception as exc:
+            return {"pending": False, "bytes": 0, "files": 0, "path": "", "error": str(exc)}
+
+    def _score(self) -> dict:
+        value = self._cache.get("score", SCORE_TTL, backend.performance_score)
+        if value is None:
+            return {"pending": True, "score": None, "grade": None, "axes": [], "error": None}
+        if not isinstance(value, dict) or "score" not in value:
+            return {
+                "pending": False,
+                "score": None,
+                "grade": None,
+                "axes": [],
+                "error": str(value)[:150],
+            }
+        return {"pending": False, **value}
+
     # -- ações -----------------------------------------------------------
+    def reanalyze(self) -> dict:
+        """Descarta a pontuação em cache; a nova é medida em segundo plano."""
+        self._cache.invalidate("score")
+        return {"ok": True, "message": "Reanálise iniciada; a nova nota aparece em instantes."}
+
     def empty_trash(self) -> dict:
         """Esvazia a lixeira do Windows (a confirmação acontece na interface)."""
         if not self._begin_action("empty_trash"):
@@ -319,6 +457,409 @@ class API:
             return {"ok": False, "message": message}
         finally:
             self._end_action("clean_temp")
+
+    def flush_dns(self) -> dict:
+        """Limpa o cache DNS do Windows (ipconfig /flushdns)."""
+        if not self._begin_action("flush_dns"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            message = backend.flush_dns()
+            self._add_log("OK", message)
+            return {"ok": True, "message": message}
+        except Exception as exc:
+            message = str(exc)
+            self._add_log("ERRO", f"Falha ao limpar o cache DNS: {message}")
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("flush_dns")
+
+    def clean_thumbnails(self) -> dict:
+        """Remove apenas thumbcache_*.db e iconcache_*.db da pasta permitida."""
+        if not self._begin_action("clean_thumbnails"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.clean_thumbnail_cache(progress=lambda text: self._add_log("INFO", text))
+            self._cache.invalidate("thumbs")
+            message = (
+                f"Cache de miniaturas limpo: {result['removed_files']} arquivo(s), "
+                f"{backend.format_bytes(result['removed_bytes'])}; {result['ignored']} ignorado(s)."
+            )
+            self._add_log("OK", message)
+            for example in result["ignored_examples"]:
+                self._add_log("AVISO", f"Ignorado: {example}")
+            return {"ok": True, "message": message, **result}
+        except Exception as exc:
+            message = f"Não foi possível limpar o cache de miniaturas: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("clean_thumbnails")
+
+    def terminate_process(self, pid) -> dict:
+        """Encerra um processo do usuário (lista negra aplicada no backend)."""
+        with self._proc_lock:
+            self._proc_cache.clear()
+        result = backend.terminate_process(pid)
+        self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+        return result
+
+    def process_details(self, pid) -> dict:
+        """Detalhes de um processo para o painel lateral (somente leitura)."""
+        try:
+            return backend.process_details(pid)
+        except Exception as exc:
+            return {"pid": pid, "error": str(exc)}
+
+    def file_signature(self, path) -> dict:
+        """Empresa e assinatura do executável (com cache por caminho)."""
+        key = f"signature:{str(path).lower()}"
+        return self._cache.get_sync(key, SIGNATURE_TTL, lambda: backend.file_signature(path))
+
+    def open_file_location(self, path) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_file_location(path)}
+        except Exception as exc:
+            return {"ok": False, "message": f"Não foi possível abrir o local: {exc}"}
+
+    def free_process_working_set(self, pid) -> dict:
+        """EmptyWorkingSet só para este PID (lista negra aplicada)."""
+        result = backend.free_process_working_set(pid)
+        self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+        return result
+
+    def startup_entries(self) -> dict:
+        try:
+            return {"items": backend.startup_entries(), "error": None}
+        except Exception as exc:
+            return {"items": [], "error": str(exc)}
+
+    def open_task_manager(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_task_manager()}
+        except Exception as exc:
+            return {"ok": False, "message": f"Não foi possível abrir o Gerenciador de Tarefas: {exc}"}
+
+    def export_report(self) -> dict:
+        """Salva o relatório de diagnóstico .txt na Área de Trabalho."""
+        if not self._begin_action("export_report"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.export_report(self.log())
+            message = f"Relatório salvo em {result['path']}."
+            self._add_log("OK", message)
+            return {"ok": True, "message": message, "path": result["path"]}
+        except Exception as exc:
+            message = f"Não foi possível exportar o relatório: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("export_report")
+
+    # -- configurações ----------------------------------------------------
+    def get_settings(self) -> dict:
+        return backend.load_settings()
+
+    def update_settings(self, values) -> dict:
+        try:
+            saved = backend.save_settings(values if isinstance(values, dict) else {})
+            return {"ok": True, "settings": saved, "message": "Configurações salvas."}
+        except Exception as exc:
+            message = f"Não foi possível salvar as configurações: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+
+    # -- energia ----------------------------------------------------------
+    def set_high_performance(self) -> dict:
+        if not self._begin_action("power"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.set_power_plan("SCHEME_MIN")
+            self._cache.invalidate("power")
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Não foi possível mudar o plano de energia: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("power")
+
+    # -- desempenho -------------------------------------------------------
+    def performance_info(self) -> dict:
+        display = self._cache.get_sync("display", DISPLAY_TTL, backend.display_info)
+        try:
+            game_mode = backend.game_mode_status()
+        except Exception as exc:
+            game_mode = {
+                "enabled": None,
+                "explicit": False,
+                "raw": None,
+                "has_backup": False,
+                "error": str(exc),
+            }
+        power = self._power()
+        if power.get("pending"):
+            try:
+                power = {"pending": False, **backend.power_plan(), "error": None}
+            except Exception as exc:
+                power = {
+                    "pending": False,
+                    "name": None,
+                    "guid": None,
+                    "high_performance": False,
+                    "admin": backend.is_admin(),
+                    "error": str(exc),
+                }
+        try:
+            processes = backend.processes_with_windows()
+            processes_error = None
+        except Exception as exc:
+            processes, processes_error = [], str(exc)
+        return {
+            "display": display,
+            "game_mode": game_mode,
+            "power": power,
+            "processes": processes,
+            "processes_error": processes_error,
+            "admin": backend.is_admin(),
+            "error": None,
+        }
+
+    def set_game_mode(self, enabled) -> dict:
+        try:
+            result = backend.set_game_mode(bool(enabled))
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Não foi possível alterar o Game Mode: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+
+    def restore_game_mode(self) -> dict:
+        try:
+            result = backend.restore_game_mode()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Não foi possível restaurar o Game Mode: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+
+    def set_process_priority(self, pid, level: str = "high") -> dict:
+        result = backend.set_process_priority(pid, level)
+        self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+        return result
+
+    # -- rede -------------------------------------------------------------
+    def network_info(self) -> dict:
+        try:
+            adapters = backend.network_adapters()
+            adapters_error = None
+        except Exception as exc:
+            adapters, adapters_error = [], str(exc)
+        dns = self._cache.get_sync("dns", DNS_TTL, backend.dns_servers)
+        if isinstance(dns, dict):
+            dns_items, dns_error = [], dns.get("error")
+        else:
+            dns_items, dns_error = dns, None
+        try:
+            ping = {"ok": True, "ms": round(backend.ping_latency(), 1), "error": None}
+        except Exception as exc:
+            ping = {"ok": False, "ms": None, "error": str(exc)[:160]}
+        return {
+            "adapters": adapters,
+            "adapters_error": adapters_error,
+            "dns": dns_items,
+            "dns_error": dns_error,
+            "ping": ping,
+            "admin": backend.is_admin(),
+        }
+
+    # -- apps / sistema / atualizações --------------------------------------
+    def installed_apps(self) -> dict:
+        try:
+            return {"items": backend.installed_apps(), "error": None}
+        except Exception as exc:
+            return {"items": [], "error": str(exc)}
+
+    def system_overview(self) -> dict:
+        system = self._cache.get_sync("system", SYSTEM_TTL, backend.system_info)
+        display = self._cache.get_sync("display", DISPLAY_TTL, backend.display_info)
+        return {"system": system, "display": display}
+
+    def optional_apps(self) -> dict:
+        value = self._cache.get_sync("appx", APPX_TTL, backend.optional_appx_packages)
+        if isinstance(value, dict):
+            return {"items": [], "error": str(value.get("error", "falha ao consultar"))[:200]}
+        return {"items": value, "error": None}
+
+    def updates_info(self) -> dict:
+        value = self._cache.get_sync("updates", UPDATES_TTL, backend.recent_updates)
+        if isinstance(value, dict):
+            updates, updates_error = [], str(value.get("error", "falha ao consultar"))[:200]
+        else:
+            updates, updates_error = value, None
+        try:
+            pending = backend.pending_reboot_reasons()
+            pending_error = None
+        except Exception as exc:
+            pending, pending_error = [], str(exc)
+        return {
+            "updates": updates,
+            "updates_error": updates_error,
+            "pending_reboot": pending,
+            "pending_error": pending_error,
+        }
+
+    # -- segurança ---------------------------------------------------------
+    def security_info(self) -> dict:
+        defender = self._cache.get_sync("defender", DEFENDER_TTL, backend.defender_status)
+        threats = self._cache.get_sync("threats", THREATS_TTL, backend.recent_threats)
+        suspicious = self._cache.get_sync("suspicious", SUSPICIOUS_TTL, backend.suspicious_items)
+        try:
+            malwarebytes = backend.malwarebytes_status()
+            malwarebytes_error = None
+        except Exception as exc:
+            malwarebytes, malwarebytes_error = None, str(exc)
+        if isinstance(threats, dict):
+            threat_items, threats_error = [], threats.get("error")
+        else:
+            threat_items, threats_error = threats, None
+        if not isinstance(suspicious, dict):
+            suspicious = {"processes": [], "startup": [], "error": str(suspicious)[:200]}
+        return {
+            "defender": defender,
+            "threats": threat_items,
+            "threats_error": threats_error,
+            "suspicious": suspicious,
+            "malwarebytes": malwarebytes,
+            "malwarebytes_error": malwarebytes_error,
+            "admin": backend.is_admin(),
+            "checked_at": datetime.now().isoformat(timespec="seconds"),
+        }
+
+    def defender_quick_scan(self) -> dict:
+        if not self._begin_action("defender_scan"):
+            return {"ok": False, "message": "Aguarde: já existe uma verificação em andamento."}
+        try:
+            result = backend.defender_quick_scan()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            self._cache.invalidate("defender")
+            self._cache.invalidate("threats")
+            self._cache.invalidate("score")
+            return result
+        except Exception as exc:
+            message = f"Não foi possível iniciar a verificação: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("defender_scan")
+
+    def update_defender_signatures(self) -> dict:
+        if not self._begin_action("defender_update"):
+            return {"ok": False, "message": "Aguarde: já existe uma atualização em andamento."}
+        try:
+            result = backend.update_defender_signatures()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            self._cache.invalidate("defender")
+            self._cache.invalidate("score")
+            return result
+        except Exception as exc:
+            message = f"Não foi possível atualizar as definições: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("defender_update")
+
+    def open_malwarebytes(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_malwarebytes()}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    _WINDOWS_PAGES = {
+        "apps": "ms-settings:appsfeatures",
+        "updates": "ms-settings:windowsupdate",
+        "network": "ms-settings:network",
+        "display": "ms-settings:display",
+        "vpn": "ms-settings:network-vpn",
+        "security": "windowsdefender:",
+    }
+
+    def open_windows_page(self, section: str) -> dict:
+        uri = self._WINDOWS_PAGES.get(str(section))
+        if not uri:
+            return {"ok": False, "message": "Página do Windows desconhecida."}
+        try:
+            return {"ok": True, "message": backend.open_uri(uri)}
+        except Exception as exc:
+            return {"ok": False, "message": f"Não foi possível abrir a página do Windows: {exc}"}
+
+    # -- VPN ---------------------------------------------------------------
+    def vpn_info(self) -> dict:
+        try:
+            profiles = backend.vpn_profiles()
+            profiles_error = None
+        except Exception as exc:
+            profiles, profiles_error = [], str(exc)
+        try:
+            clients = backend.vpn_clients()
+            clients_error = None
+        except Exception as exc:
+            clients, clients_error = [], str(exc)
+        return {
+            "profiles": profiles,
+            "profiles_error": profiles_error,
+            "clients": clients,
+            "clients_error": clients_error,
+            "admin": backend.is_admin(),
+        }
+
+    def vpn_connect(self, name: str) -> dict:
+        if not self._begin_action("vpn"):
+            return {"ok": False, "message": "Aguarde: já existe uma operação de VPN em andamento."}
+        try:
+            result = backend.vpn_connect(name)
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha na VPN: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("vpn")
+
+    def vpn_disconnect(self, name: str) -> dict:
+        if not self._begin_action("vpn"):
+            return {"ok": False, "message": "Aguarde: já existe uma operação de VPN em andamento."}
+        try:
+            result = backend.vpn_disconnect(name)
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha na VPN: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("vpn")
+
+    def open_vpn_client(self, key: str) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_vpn_client(key)}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def open_vpn_settings(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_vpn_settings()}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def open_new_vpn_connection(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_new_vpn_connection()}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
 
     # -- log -------------------------------------------------------------
     def log(self) -> list[dict]:
@@ -414,19 +955,53 @@ def run_selftest() -> int:
 
     print("\nMemória RAM:")
     try:
-        vm = psutil.virtual_memory()
+        memory = backend.memory_info()
         print(
-            f"  total {backend.format_bytes(vm.total)} | "
-            f"usado {backend.format_bytes(vm.used)} | "
-            f"disponível {backend.format_bytes(vm.available)} | "
-            f"{backend.format_percent(vm.percent)}"
+            f"  total {backend.format_bytes(memory['total'])} | "
+            f"usado {backend.format_bytes(memory['used'])} | "
+            f"disponível {backend.format_bytes(memory['available'])} | "
+            f"{backend.format_percent(memory['percent'])} | pressão {memory['pressure']}"
+        )
+        print(
+            f"  swap {backend.format_bytes(memory['swap_used'])}/{backend.format_bytes(memory['swap_total'])} "
+            f"({backend.format_percent(memory['swap_percent'])}) | "
+            f"commit {backend.format_bytes(memory['commit_used'] or 0)}/"
+            f"{backend.format_bytes(memory['commit_total'] or 0)}"
         )
         print("  Top 5 processos por RAM:")
         for proc in backend.top_ram_processes(5):
+            flags = []
+            if proc.get("elevated"):
+                flags.append("elevado")
+            if proc.get("suspicious"):
+                flags.append("suspeito")
             print(
                 f"    {proc['name'][:30]:<30} PID {proc['pid']:>6}  "
-                f"{backend.format_bytes(proc['rss']):>9}"
+                f"{backend.format_bytes(proc['rss']):>9}  {' '.join(flags)}"
             )
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nDetalhes de processo (somente leitura):")
+    try:
+        own = backend.process_details(os.getpid())
+        print(
+            f"  {own['name']} ({own['pid']}): threads {own['threads']} | "
+            f"usuário {own['username']} | elevado {own['elevated']} | protegido {own['protected']}"
+        )
+        if own["exe"]:
+            signature = backend.file_signature(own["exe"])
+            print(
+                f"  assinatura: {signature['company'] or '–'} | "
+                f"{signature['signature']} | v{signature['version'] or '–'}"
+            )
+        refusal = backend.free_process_working_set(4)
+        if refusal.get("ok"):
+            failures += 1
+            print("  ERRO: liberar RAM do PID 4 foi aceito!")
+        else:
+            print(f"  liberar RAM do PID 4 recusado: {refusal['message']}")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")
@@ -439,34 +1014,259 @@ def run_selftest() -> int:
         failures += 1
         print(f"  ERRO: {exc}")
 
+    print("\nRede:")
+    try:
+        adapters = backend.network_adapters()
+        if not adapters:
+            print("  (nenhum adaptador ativo)")
+        for adapter in adapters:
+            print(
+                f"  {adapter['name']}: {adapter['ipv4']} | MAC {adapter['mac'] or '–'} | "
+                f"{adapter.get('speed_mbps') or '?'} Mbps"
+            )
+        try:
+            servers = backend.dns_servers()
+            print("  DNS: " + ("; ".join(f"{item['adapter']} -> {item['servers']}" for item in servers) or "(não informado)"))
+        except Exception as exc:
+            print(f"  AVISO ao ler o DNS: {exc}")
+        try:
+            print(f"  {backend.flush_dns()}")
+        except OSError as exc:
+            print(f"  AVISO ao limpar o cache DNS: {exc}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nCache de miniaturas e ícones:")
+    try:
+        overview = backend.thumbnail_cache_overview()
+        print(
+            f"  {overview['path']}: {backend.format_bytes(overview['bytes'])} "
+            f"em {overview['files']} arquivo(s)"
+        )
+        try:
+            backend._clean_thumbnail_folder(r"C:\Windows")
+            failures += 1
+            print("  ERRO: raiz não permitida foi aceita!")
+        except ValueError:
+            print("  trava de segurança: raiz não permitida recusada")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nProcessos protegidos (nada é encerrado no teste):")
+    try:
+        cases = [
+            ("System", 4),
+            ("svchost.exe", 1234),
+            ("python.exe", 999),
+            ("explorer.exe", 555),
+            ("MsMpEng.exe", 777),
+            ("opencode.exe", 888),
+            ("OpenOptimizer.exe", 666),
+        ]
+        for name, pid in cases:
+            reason = backend.terminate_block_reason(name, pid)
+            if reason:
+                print(f"  {name:<20} recusado ({reason})")
+            else:
+                failures += 1
+                print(f"  ERRO: {name} seria encerrado!")
+        if backend.terminate_block_reason("notepad.exe", 4242) is None:
+            print("  notepad.exe: permitido (não é encerrado no teste)")
+        else:
+            failures += 1
+            print("  ERRO: notepad.exe foi recusado indevidamente")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nInicialização (Run, somente leitura):")
+    try:
+        entries = backend.startup_entries()
+        print(f"  {len(entries)} entrada(s)")
+        for entry in entries[:8]:
+            print(f"  [{entry['origin']}] {entry['name']}: {entry['command'][:70]}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nEnergia:")
+    try:
+        plan = backend.power_plan()
+        print(f"  plano atual: {plan['name']} ({plan['guid'] or 'desconhecido'})")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nConfigurações:")
+    try:
+        print(f"  atuais: {backend.load_settings()}")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            saved = backend.save_settings(
+                {
+                    "accent": "azul",
+                    "refresh_interval": 5,
+                    "confirm_destructive": False,
+                    "show_ping": False,
+                },
+                path,
+            )
+            loaded = backend.load_settings(path)
+            if saved == loaded and loaded["accent"] == "azul" and loaded["refresh_interval"] == 5:
+                print(f"  persistência ok: {loaded}")
+            else:
+                failures += 1
+                print(f"  ERRO: ida e volta falhou ({saved} != {loaded})")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nRelatório de diagnóstico:")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            result = backend.export_report(
+                [{"time": "00:00:00", "level": "INFO", "message": "teste"}],
+                directory=folder,
+            )
+            path = Path(result["path"])
+            if path.is_file() and path.stat().st_size > 0:
+                print(f"  gerado: {path.name} ({result['bytes']} bytes)")
+            else:
+                failures += 1
+                print("  ERRO: relatório vazio")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nSegurança:")
+    try:
+        defender = backend.defender_status()
+        if defender.get("available"):
+            print(
+                f"  Defender: tempo real {'ativo' if defender.get('realtime') else 'inativo'} | "
+                f"assinaturas {defender.get('signature_version')} "
+                f"({defender.get('signature_age_days')} dia(s))"
+            )
+        else:
+            print(f"  AVISO: Defender indisponível ({defender.get('error')})")
+        print(f"  ameaças recentes: {len(backend.recent_threats())}")
+        malwarebytes = backend.malwarebytes_status()
+        print(
+            f"  Malwarebytes: {'instalado' if malwarebytes['installed'] else 'não instalado'}"
+            f"{' (rodando)' if malwarebytes['running'] else ''}"
+        )
+        suspicious = backend.suspicious_items()
+        print(
+            f"  suspeitos: {len(suspicious['processes'])} processo(s), "
+            f"{len(suspicious['startup'])} entrada(s) de inicialização"
+        )
+        print(f"  reinício pendente: {backend.pending_reboot_reasons() or 'não'}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nPontuação de desempenho:")
+    try:
+        scored = backend.performance_score()
+        if len(scored["axes"]) != 6 or not (0 <= scored["score"] <= 100):
+            raise RuntimeError("pontuação fora do contrato")
+        print(f"  nota: {scored['score']}/100 ({scored['grade']})")
+        for axis in scored["axes"]:
+            print(
+                f"    {axis['label']:<14} {axis['value']:>5}  "
+                f"(peso {axis['weight']:.2f}) - {axis['detail']}"
+            )
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nDesempenho e vídeo:")
+    try:
+        display = backend.display_info()
+        print(f"  tela: {display.get('width')}x{display.get('height')} @ {display.get('refresh_hz')} Hz")
+        mode = backend.game_mode_status()
+        print(
+            f"  Game Mode: {'ligado' if mode['enabled'] else 'desligado'} "
+            f"({'explícito' if mode['explicit'] else 'padrão do Windows'})"
+        )
+        print(f"  processos com janela: {len(backend.processes_with_windows())}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nVPN do Windows:")
+    try:
+        profiles = backend.vpn_profiles()
+        print(f"  perfis VPN: {len(profiles)}" + ("" if profiles else " (nenhum configurado)"))
+        for profile in profiles[:5]:
+            print(
+                f"  {profile['name']}: {profile['server']} - "
+                f"{'conectado' if profile['connected'] else 'desconectado'}"
+            )
+        clients = backend.vpn_clients()
+        installed = [client["name"] for client in clients if client["installed"]]
+        print(f"  clientes detectados: {', '.join(installed) if installed else 'nenhum'}")
+        refused = backend.vpn_connect("__OpenOptimizer_selftest__")
+        if refused.get("ok"):
+            failures += 1
+            print("  ERRO: conexão inexistente foi aceita!")
+        else:
+            print(f"  conexão inexistente recusada: {refused['message'][:80]}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
     print("\nAPI do dashboard:")
     try:
         api = API()
         data = api.dashboard()
-        required = {"app", "cpu", "ram", "disks", "trash", "temp", "ping", "processes", "busy"}
+        required = {
+            "app",
+            "cpu",
+            "ram",
+            "disks",
+            "trash",
+            "temp",
+            "ping",
+            "power",
+            "thumbs",
+            "score",
+            "processes",
+            "busy",
+        }
         missing = required - set(data)
         if missing:
             raise RuntimeError(f"chaves ausentes: {sorted(missing)}")
         # As medições demoradas são atualizadas em segundo plano; aguarda um pouco.
-        deadline = time.time() + 15
+        deadline = time.time() + 30
         while time.time() < deadline:
             trash = data["trash"] or {}
             temp = data["temp"] or {}
             ping = data["ping"] or {}
-            if not any(item.get("pending") for item in (trash, temp, ping)):
+            power = data["power"] or {}
+            thumbs = data["thumbs"] or {}
+            score = data["score"] or {}
+            if not any(item.get("pending") for item in (trash, temp, ping, power, thumbs, score)):
                 break
             time.sleep(0.25)
             data = api.dashboard()
         trash = data["trash"] or {}
         temp = data["temp"] or {}
         ping = data["ping"] or {}
+        score = data["score"] or {}
         print(
             f"  cpu {data['cpu']['percent']:.1f}% | ram {data['ram']['percent']:.1f}% | "
             f"discos {len(data['disks']['items'])} | processos {len(data['processes']['items'])}"
         )
         print(
+            f"  pontuação {score.get('score')} ({score.get('grade')}) | "
+            f"energia {data['power'].get('name')} | miniaturas {data['thumbs'].get('files')} arquivo(s)"
+        )
+        print(
             f"  lixeira {trash.get('bytes')} B | temporários {temp.get('bytes')} B | "
-            f"ping {data['ping'].get('ms')} ms | entradas de log {len(api.log())}"
+            f"ping {ping.get('ms')} ms | entradas de log {len(api.log())}"
         )
     except Exception as exc:
         failures += 1

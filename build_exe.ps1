@@ -10,14 +10,14 @@ python -m PyInstaller `
     --clean `
     --onefile `
     --windowed `
-    --name OtimizadorPC `
+    --name OpenOptimizer `
     --icon "assets\icon.ico" `
     --add-data "web;web" `
     app.py
 
-if (-not (Test-Path -LiteralPath "dist\OtimizadorPC.exe")) {
-    throw "Falha: dist\OtimizadorPC.exe nao foi gerado."
+if (-not (Test-Path -LiteralPath "dist\OpenOptimizer.exe")) {
+    throw "Falha: dist\OpenOptimizer.exe nao foi gerado."
 }
 
-$exe = Get-Item -LiteralPath "dist\OtimizadorPC.exe"
+$exe = Get-Item -LiteralPath "dist\OpenOptimizer.exe"
 Write-Host ("Gerado: {0} ({1:N1} MB)" -f $exe.FullName, ($exe.Length / 1MB)) -ForegroundColor Green
