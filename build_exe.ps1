@@ -11,6 +11,7 @@ python -m PyInstaller `
     --onefile `
     --windowed `
     --name OtimizadorPC `
+    --icon "assets\icon.ico" `
     --add-data "web;web" `
     app.py
 

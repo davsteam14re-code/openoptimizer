@@ -1,5 +1,9 @@
 # Otimizador do Notebook
 
+<p align="center">
+  <img src="assets/banner.jpg" alt="Otimizador do Notebook" width="640">
+</p>
+
 Aplicativo desktop para Windows 10/11 que reúne limpeza e otimização rápida do
 notebook em uma interface moderna: backend em **Python** (psutil + ctypes) e
 front-end em **HTML/CSS/JS** renderizado pelo **pywebview** (WebView2).
@@ -36,6 +40,10 @@ otimizador-pc/
 │   └── app.js        # polling, renderização e ações
 ├── legacy/
 │   └── app_tk.py     # aplicativo antigo em tkinter (preservado)
+├── assets/
+│   ├── banner.jpg    # arte de capa
+│   ├── icon.png      # ícone do app
+│   └── icon.ico      # ícone do EXE
 ├── build_exe.ps1     # gera dist\OtimizadorPC.exe
 ├── requirements.txt
 └── README.md
