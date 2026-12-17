@@ -289,36 +289,26 @@ svg {
   white-space: nowrap;
 }
 
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-left: auto;
-}
-
 .creator {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   gap: 2px;
-  text-align: right;
-  line-height: 1.25;
+  margin: 2px 4px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--glass-bg);
+  line-height: 1.3;
 }
 
 .creator strong {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
 }
 
 .creator span {
   font-size: 10.5px;
   color: var(--muted);
-}
-
-@media (max-width: 980px) {
-  .creator span {
-    display: none;
-  }
 }
 
 .status-dot {
