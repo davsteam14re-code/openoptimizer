@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "OpenOptimizer"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.2.1"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.

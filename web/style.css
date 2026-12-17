@@ -289,6 +289,38 @@ svg {
   white-space: nowrap;
 }
 
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: auto;
+}
+
+.creator {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  line-height: 1.25;
+}
+
+.creator strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.creator span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 980px) {
+  .creator span {
+    display: none;
+  }
+}
+
 .status-dot {
   width: 8px;
   height: 8px;
