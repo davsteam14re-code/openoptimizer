@@ -12,6 +12,17 @@ Backend em **Python** (psutil + ctypes + PowerShell) e front-end em
 
 Interface em português do Brasil, sem serviços externos: tudo roda localmente.
 
+## Baixar
+
+| Versão | Onde | O que é |
+| --- | --- | --- |
+| 💻 **PC** (Windows 10/11) | [Releases](https://github.com/davsteam14re-code/openoptimizer/releases/latest) → `OpenOptimizer.exe` | App completo: limpeza, RAM, processos, segurança, VPN, jogos do Hydra, benchmark |
+| 📱 **Mobile** (Android/iPhone) | [davsteam14re-code.github.io/openoptimizer](https://davsteam14re-code.github.io/openoptimizer/) | PWA instalável: internet (velocidade, latência, DNS), WebGL, limpeza do app, pontuação mobile |
+
+No celular: abra o link no navegador e use "Instalar app" (Android) ou "Adicionar à Tela de Início" (iPhone). Funciona offline depois do primeiro carregamento.
+
+Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís 👍
+
 ## Recursos
 
 ### Dashboard
