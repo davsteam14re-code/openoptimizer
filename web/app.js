@@ -35,6 +35,8 @@ const settings = {
   show_ping: true,
   density: 'confortavel',
   glass: 'leve',
+  virustotal_api_key: '',
+  virustotal_configured: false,
 };
 
 const state = {
@@ -60,6 +62,13 @@ const state = {
   appsFilter: '',
   performance: null,
   security: null,
+  games: [],
+  gamesFilter: '',
+  hashes: new Map(),
+  vtResults: new Map(),
+  benchmark: null,
+  stress: { timer: null, history: [], running: false, lastTempAt: 0 },
+  gpu: { running: false, mode: null, raf: 0, startTime: 0, lastSecond: 0, fpsHistory: [], frameTimes: [], program: null, gl: null, uniforms: {}, renderer: '' },
 };
 
 const PAGE_META = {
@@ -77,6 +86,9 @@ const PAGE_META = {
   inicializacao: ['Inicialização', 'Entradas Run de HKCU e HKLM (somente leitura)'],
   seguranca: ['Segurança', 'Defender, Malwarebytes, ameaças e suspeitos'],
   vpn: ['VPN', 'Gerencia as conexões VPN do Windows'],
+  jogos: ['Jogos', 'Biblioteca do Hydra Launcher (somente leitura) e Turbo'],
+  melhoria: ['Melhoria', 'Análise do hardware e recomendações de upgrade'],
+  benchmark: ['Benchmark', 'Informações, benchmark e stress de CPU/GPU'],
   personalizacao: ['Personalização', 'Cor de destaque, densidade e vidro'],
   configuracoes: ['Configurações', 'Comportamento, energia e diagnóstico'],
   sobre: ['Sobre', 'Informações, segurança e versão'],
@@ -92,6 +104,9 @@ const PAGE_LOADERS = {
   inicializacao: loadStartup,
   seguranca: loadSecurity,
   vpn: loadVpn,
+  jogos: loadJogos,
+  melhoria: loadMelhoria,
+  benchmark: loadBenchmark,
 };
 
 const ACTION_LABELS = {
@@ -104,7 +119,12 @@ const ACTION_LABELS = {
   export_report: 'Exportando…',
   set_high_performance: 'Aplicando…',
   defender_scan: 'Verificando…',
+  defender_full_scan: 'Verificando…',
   defender_update: 'Atualizando…',
+  malwarebytes_scan: 'Abrindo…',
+  heuristic_scan: 'Analisando…',
+  quarantine_startup: 'Movendo…',
+  restore_startup: 'Restaurando…',
   open_malwarebytes: 'Abrindo…',
   open_vpn_settings: 'Abrindo…',
   create_vpn: 'Abrindo…',
@@ -119,6 +139,24 @@ const ACTION_LABELS = {
   kill_selected: 'Encerrando…',
   free_process_working_set: 'Liberando…',
   open_location: 'Abrindo…',
+  hydra_play: 'Iniciando…',
+  hydra_turbo: 'Aplicando…',
+  hydra_turbo_restore: 'Restaurando…',
+  hydra_open: 'Abrindo…',
+  hydra_choose_db: 'Abrindo…',
+  hydra_refresh: 'Atualizando…',
+  run_benchmark: 'Medindo…',
+  stress_start: 'Iniciando…',
+  stress_stop: 'Parando…',
+  gpu_benchmark: 'Medindo…',
+  gpu_stress: 'Estressando…',
+  vt_check: 'Consultando…',
+  vt_upload: 'Enviando…',
+  vt_upload_page: 'Abrindo…',
+  save_vt_key: 'Salvando…',
+  clear_vt_key: 'Removendo…',
+  open_store: 'Abrindo…',
+  open_all_stores: 'Abrindo…',
 };
 
 const CONFIRMS = {
@@ -153,10 +191,24 @@ const CONFIRMS = {
     'Iniciar a verificação rápida do Defender?\n\nPode demorar vários minutos e consumir CPU. Pode exigir administrador.',
   defender_update: () =>
     'Atualizar as definições do Defender agora?\n\nRequer internet. Pode exigir administrador.',
+  defender_full_scan: () =>
+    'Iniciar a verificação COMPLETA do Defender?\n\nPode demorar horas e consumir muita CPU. Você pode continuar usando a interface. Pode exigir administrador.',
+  quarantine_startup: (name) =>
+    `Desativar a entrada de inicialização "${name}"?\n\nEla será movida para uma chave de backup reversível (nada é apagado) e poderá ser restaurada depois.`,
   toggle_game_mode: () =>
     'Alternar o Game Mode do Windows?\n\nO valor anterior é salvo e pode ser restaurado depois.',
   free_process_working_set: (name) =>
     `Liberar a RAM do processo "${name}"?\n\nSomente o working set dele será reduzido; o processo continua rodando.`,
+  hydra_turbo: () =>
+    'Aplicar o Turbo agora?\n\nEnergia → Alto desempenho, Game Mode ligado e liberação de RAM. O plano anterior e o Game Mode são guardados para restaurar. Não garante FPS.',
+  open_all_stores: (term) =>
+    `Abrir a busca de "${term}" em 7 lojas de uma vez?\n\nSerão abertas várias abas no navegador.`,
+  stress_start: (seconds) =>
+    `Iniciar o stress de CPU por ${seconds} s?\n\nO computador vai esquentar e pode ficar lento durante o teste. Há sempre um botão Parar e ele termina sozinho.`,
+  gpu_stress: () =>
+    'Iniciar o stress de GPU?\n\nO teste usa a GPU real até você parar (máx. 5 minutos). O computador pode esquentar.',
+  vt_upload: (name) =>
+    `Enviar "${name}" ao VirusTotal?\n\nATENÇÃO: o arquivo enviado passa a ser compartilhado com os parceiros do VirusTotal. Nunca envie arquivos com dados pessoais.`,
 };
 
 /* ---------------------------------------------------------------- helpers */
@@ -1188,6 +1240,15 @@ async function runAction(name, button) {
       return invoke(name, [button?.dataset.name || ''], { reload: loadVpn });
     case 'open_vpn_client':
       return invoke(name, [button?.dataset.key || '']);
+    case 'heuristic_scan':
+      return loadHeuristic();
+    case 'quarantine_startup': {
+      const entryName = button?.dataset.name || '';
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS.quarantine_startup(entryName))) return;
+      return invoke(name, [button?.dataset.origin || '', entryName], { reload: loadStartup });
+    }
+    case 'restore_startup':
+      return invoke(name, [button?.dataset.origin || '', button?.dataset.name || ''], { reload: loadStartup });
     case 'free_process_working_set': {
       const label = button?.dataset.name || 'processo';
       if (settings.confirm_destructive && !window.confirm(CONFIRMS.free_process_working_set(label))) return;
@@ -1198,6 +1259,44 @@ async function runAction(name, button) {
       if (result) state.lastScore = null;
       return result;
     }
+    case 'hydra_refresh':
+      return loadJogos(true);
+    case 'hydra_choose_db':
+      return chooseHydraDb();
+    case 'hydra_play':
+      return invoke('hydra_play', [button?.dataset.exe || '']);
+    case 'melhoria_refresh':
+      return loadMelhoria(true);
+    case 'open_store':
+      return invoke('open_store_search', [button?.dataset.store || '', button?.dataset.term || '']);
+    case 'open_all_stores': {
+      const term = button?.dataset.term || '';
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS.open_all_stores(term))) return;
+      return invoke('open_all_store_searches', [term]);
+    }
+    case 'save_vt_key':
+      return saveVtKey();
+    case 'clear_vt_key':
+      return clearVtKey();
+    case 'vt_check':
+      return vtCheck(button?.dataset.path || '');
+    case 'vt_upload':
+      return vtUpload(button?.dataset.path || '');
+    case 'copy_hash':
+      return copyHash(button?.dataset.path || '');
+    case 'run_benchmark':
+      return runCpuBenchmark();
+    case 'stress_start':
+      return startStress();
+    case 'stress_stop':
+      return stopStress();
+    case 'gpu_benchmark':
+      return startGpuTest('benchmark');
+    case 'gpu_stress':
+      if (!window.confirm(CONFIRMS.gpu_stress())) return;
+      return startGpuTest('stress');
+    case 'gpu_stop':
+      return stopGpuTest();
     default:
       break;
   }
@@ -1236,19 +1335,36 @@ function applySettings() {
   if (confirmToggle) confirmToggle.checked = Boolean(settings.confirm_destructive);
   const pingToggle = document.getElementById('setting-ping');
   if (pingToggle) pingToggle.checked = Boolean(settings.show_ping);
+  updateVtKeyState();
   restartPolling();
   requestAnimationFrame(redrawCanvases);
 }
 
-async function persistSettings() {
-  if (!state.api) return;
+async function persistSettings(patch) {
+  if (!state.api || !patch || typeof patch !== 'object') return null;
   try {
-    const result = await state.api.update_settings({ ...settings });
-    if (result?.ok === false) toast(result.message || 'Falha ao salvar as configurações.', 'error');
+    const result = await state.api.update_settings(patch);
+    if (result?.ok === false) {
+      toast(result.message || 'Falha ao salvar as configurações.', 'error');
+      return null;
+    }
+    const saved = result?.settings;
+    if (saved) {
+      settings.virustotal_configured = Boolean(saved.virustotal_configured);
+      if (typeof saved.hydra_db_path === 'string') settings.hydra_db_path = saved.hydra_db_path;
+    }
+    updateVtKeyState();
+    return result;
   } catch (error) {
     console.error('Falha ao salvar as configurações:', error);
     toast('Falha ao salvar as configurações.', 'error');
+    return null;
   }
+}
+
+function updateVtKeyState() {
+  setText('vt-key-state', settings.virustotal_configured ? 'Chave configurada (oculta)' : 'Sem chave configurada');
+  setText('vt-state', settings.virustotal_configured ? 'chave configurada' : 'sem chave');
 }
 
 function setupSettings() {
@@ -1257,48 +1373,330 @@ function setupSettings() {
     if (!swatch) return;
     settings.accent = swatch.dataset.value;
     applySettings();
-    persistSettings();
+    persistSettings({ accent: settings.accent });
   });
   document.addEventListener('change', (event) => {
     const target = event.target;
-    if (target.id === 'setting-interval') settings.refresh_interval = Number(target.value) || DEFAULT_INTERVAL;
-    else if (target.id === 'setting-confirm') settings.confirm_destructive = Boolean(target.checked);
-    else if (target.id === 'setting-ping') settings.show_ping = Boolean(target.checked);
-    else if (target.id === 'setting-density') settings.density = target.value;
-    else if (target.id === 'setting-glass') settings.glass = target.value;
-    else return;
+    let patch = null;
+    if (target.id === 'setting-interval') {
+      settings.refresh_interval = Number(target.value) || DEFAULT_INTERVAL;
+      patch = { refresh_interval: settings.refresh_interval };
+    } else if (target.id === 'setting-confirm') {
+      settings.confirm_destructive = Boolean(target.checked);
+      patch = { confirm_destructive: settings.confirm_destructive };
+    } else if (target.id === 'setting-ping') {
+      settings.show_ping = Boolean(target.checked);
+      patch = { show_ping: settings.show_ping };
+    } else if (target.id === 'setting-density') {
+      settings.density = target.value;
+      patch = { density: settings.density };
+    } else if (target.id === 'setting-glass') {
+      settings.glass = target.value;
+      patch = { glass: settings.glass };
+    }
+    if (!patch) return;
     applySettings();
-    persistSettings();
+    persistSettings(patch);
   });
 }
 
 /* -------------------------------------------------------------- páginas */
+function startupRow(entry) {
+  return `<tr>
+    <td class="name">${esc(entry.name)}</td>
+    <td><span class="chip">${esc(entry.origin)}</span></td>
+    <td class="path" title="${esc(entry.command)}">${esc(entry.command)}</td>
+    <td class="num">
+      <button class="btn btn-ghost btn-xs" data-action="quarantine_startup" data-origin="${esc(entry.origin)}" data-name="${esc(entry.name)}">
+        <span class="btn-label">Desativar</span>
+      </button>
+    </td>
+  </tr>`;
+}
+
 async function loadStartup() {
   if (!state.api) return;
-  setList('startup-table', skeletonRows(3, 5));
+  setList('startup-table', skeletonRows(4, 5));
+  setList('quarantine-list', skeletonLines(2));
   try {
-    const result = await state.api.startup_entries();
+    const [result, quarantine] = await Promise.all([
+      state.api.startup_entries(),
+      state.api.startup_quarantine(),
+    ]);
     if (result?.error) {
-      setList('startup-table', `<tr><td colspan="3">${emptyBox(`Erro: ${result.error}`)}</td></tr>`);
-      return;
+      setList('startup-table', `<tr><td colspan="4">${emptyBox(`Erro: ${result.error}`)}</td></tr>`);
+    } else {
+      const items = result?.items || [];
+      setList(
+        'startup-table',
+        items.length
+          ? items.map(startupRow).join('')
+          : `<tr><td colspan="4">${emptyBox('Nenhum programa na inicialização.')}</td></tr>`,
+      );
     }
-    const items = result?.items || [];
+    const quarantined = quarantine?.items || [];
+    setText('quarantine-count', `${quarantined.length} entrada(s)`);
     setList(
-      'startup-table',
-      items.length
-        ? items
+      'quarantine-list',
+      quarantined.length
+        ? quarantined
             .map(
-              (entry) => `<tr>
-                <td class="name">${esc(entry.name)}</td>
-                <td><span class="chip">${esc(entry.origin)}</span></td>
-                <td class="path" title="${esc(entry.command)}">${esc(entry.command)}</td>
-              </tr>`,
+              (entry) => `<div class="disk">
+                <div class="disk-head">
+                  <span class="disk-name">${esc(entry.name)}</span>
+                  <span class="chip">${esc(entry.origin)}</span>
+                </div>
+                <div class="disk-meta">
+                  <span title="${esc(entry.command)}">${esc(shortPath(entry.command))}${entry.quarantined_at ? ` · ${esc(entry.quarantined_at.replace('T', ' '))}` : ''}</span>
+                  <button class="btn btn-ghost btn-sm" data-action="restore_startup" data-origin="${esc(entry.origin)}" data-name="${esc(entry.name)}">
+                    <span class="btn-label">Restaurar</span>
+                  </button>
+                </div>
+              </div>`,
             )
             .join('')
-        : `<tr><td colspan="3">${emptyBox('Nenhum programa na inicialização.')}</td></tr>`,
+        : emptyBox(quarantine?.error || 'Nenhuma entrada na quarentena.'),
     );
   } catch (error) {
-    setList('startup-table', `<tr><td colspan="3">${emptyBox(`Falha: ${error}`)}</td></tr>`);
+    setList('startup-table', `<tr><td colspan="4">${emptyBox(`Falha: ${error}`)}</td></tr>`);
+    setList('quarantine-list', emptyBox(`Falha: ${error}`));
+  }
+}
+
+function heuristicRow(finding) {
+  const risk = finding.risk || 'info';
+  const riskLabel = { alto: 'Alto risco', medio: 'Médio', info: 'Info' }[risk] || risk;
+  const actions = [];
+  if (finding.path) {
+    actions.push(`<button class="btn btn-ghost btn-xs" data-action="open_location" data-path="${esc(finding.path)}"><span class="btn-label">Abrir local</span></button>`);
+    actions.push(`<button class="btn btn-ghost btn-xs" data-action="vt_check" data-path="${esc(finding.path)}"><span class="btn-label">Ver no VirusTotal</span></button>`);
+    actions.push(`<button class="btn btn-ghost btn-xs" data-action="vt_upload" data-path="${esc(finding.path)}"><span class="btn-label">Enviar ao VirusTotal</span></button>`);
+  }
+  if (finding.pid || ['Serviço', 'Tarefa agendada'].includes(finding.category)) {
+    actions.push(`<button class="btn btn-ghost btn-xs" data-action="open_task_manager"><span class="btn-label">Gerenciador de Tarefas</span></button>`);
+  }
+  return `<li class="threat heuristic ${risk}">
+    <span class="risk-badge ${risk}">${riskLabel}</span>
+    <div class="threat-body">
+      <strong>${esc(finding.title)}</strong>
+      <span>${esc(finding.detail || '')}</span>
+      <span class="threat-meta">${esc(finding.category)}${finding.pid ? ` · PID ${finding.pid}` : ''}</span>
+      ${finding.path ? `<span class="hash-line">SHA-256: <span class="hash-value" data-hash-path="${esc(finding.path)}">calculando…</span><button class="btn btn-ghost btn-xs" data-action="copy_hash" data-path="${esc(finding.path)}" disabled><span class="btn-label">Copiar hash</span></button></span>` : ''}
+      ${finding.path ? `<span class="vt-result" data-vt-result="${esc(finding.path)}"></span>` : ''}
+      ${actions.length ? `<div class="threat-actions">${actions.join('')}</div>` : ''}
+    </div>
+  </li>`;
+}
+
+async function loadHeuristic() {
+  if (!state.api) return;
+  setList('heuristic-list', `<li class="threat"><div class="threat-body" style="flex:1">${skeletonLines(3)}</div></li>`);
+  setText('heuristic-count', 'analisando…');
+  try {
+    const result = await state.api.heuristic_scan();
+    if (!result || result.ok === false) {
+      setList('heuristic-list', emptyItem(result?.message || 'Falha na verificação heurística.'));
+      setText('heuristic-count', '–');
+      return;
+    }
+    const findings = result.findings || [];
+    const counts = result.counts || {};
+    setText('heuristic-count', `${findings.length} sinal(is) · ${counts.alto || 0} alto`);
+    setList('heuristic-list', findings.length ? findings.map(heuristicRow).join('') : emptyItem('Nenhum sinal heurístico encontrado.'));
+    document.querySelectorAll('[data-hash-path]').forEach((node) => ensureHash(node.dataset.hashPath));
+    (result.errors || []).forEach((message) => toast(`Heurística: ${message}`, 'info'));
+  } catch (error) {
+    setList('heuristic-list', emptyItem(`Falha: ${error}`));
+    setText('heuristic-count', '–');
+  }
+}
+
+/* -------------------------------------------------------------- VirusTotal */
+async function ensureHash(path) {
+  if (!path || !state.api) return;
+  const existing = state.hashes.get(path);
+  if (existing && !existing.pending) {
+    paintHash(path);
+    return;
+  }
+  if (existing && existing.pending) return;
+  state.hashes.set(path, { pending: true });
+  while (state.hashes.size > 200) {
+    state.hashes.delete(state.hashes.keys().next().value);
+  }
+  try {
+    const result = await state.api.virustotal_hash(path);
+    state.hashes.set(
+      path,
+      result?.ok ? { sha256: result.sha256, short: result.short } : { error: result?.error || 'falha' },
+    );
+  } catch (error) {
+    state.hashes.set(path, { error: String(error) });
+  }
+  paintHash(path);
+}
+
+function paintHash(path) {
+  const entry = state.hashes.get(path);
+  if (!entry) return;
+  document.querySelectorAll('[data-hash-path]').forEach((node) => {
+    if (node.dataset.hashPath !== path) return;
+    if (entry.pending) node.textContent = 'calculando…';
+    else if (entry.error) node.textContent = `indisponível (${entry.error})`;
+    else node.textContent = `SHA-256: ${entry.short}`;
+  });
+  document.querySelectorAll('[data-action="copy_hash"]').forEach((button) => {
+    if (button.dataset.path !== path) return;
+    button.disabled = !entry.sha256;
+  });
+}
+
+async function copyHash(path) {
+  const entry = state.hashes.get(path);
+  if (!entry?.sha256) return;
+  await withBusy('copy_hash', async () => {
+    const result = await state.api.copy_text(entry.sha256);
+    report(result);
+  });
+}
+
+function renderVtResults() {
+  const items = [...state.vtResults.values()].slice(-10).reverse();
+  setList(
+    'vt-results',
+    items.length
+      ? items
+          .map(
+            (item) => `<li class="threat ${item.detected ? 'heuristic alto' : ''}">
+        <span class="threat-icon ${item.detected ? 'danger' : ''}"><svg viewBox="0 0 24 24"><use href="#glyph-globe"/></svg></span>
+        <div class="threat-body"><span>${esc(item.text)}</span></div>
+      </li>`,
+          )
+          .join('')
+      : emptyItem('Nenhuma consulta ao VirusTotal ainda.'),
+  );
+}
+
+function renderVtResult(path, result) {
+  const query = result.query || null;
+  let text;
+  if (result.needs_key) {
+    text = `${path}: sem chave configurada - relatório aberto no navegador.`;
+  } else if (!query) {
+    text = `${path}: consulta não realizada.`;
+  } else if (query.error) {
+    text = `${path}: erro - ${query.error}`;
+  } else if (!query.known) {
+    text = `${path}: o VirusTotal ainda não conhece este arquivo (${result.short}).`;
+  } else {
+    const engines = (query.engines || [])
+      .slice(0, 5)
+      .map((engine) => `${engine.engine}: ${engine.result}`)
+      .join(', ');
+    text = `${path}: ${query.detected}/${query.total} mecanismos detectaram${query.threat ? ` (${query.threat})` : ''}${engines ? ` - ${engines}` : ''}`;
+  }
+  state.vtResults.set(path, { text, detected: query?.detected || 0 });
+  while (state.vtResults.size > 30) {
+    state.vtResults.delete(state.vtResults.keys().next().value);
+  }
+  renderVtResults();
+}
+
+async function vtCheck(path) {
+  await ensureHash(path);
+  const entry = state.hashes.get(path);
+  if (!entry?.sha256) {
+    toast('Hash indisponível; não é possível abrir o VirusTotal.', 'error');
+    return;
+  }
+  await withBusy('vt_check', async () => {
+    const opened = await state.api.virustotal_open(entry.sha256);
+    const result = await state.api.virustotal_check(path);
+    if (!result?.ok) {
+      toast(result?.error || 'Falha na consulta.', 'error');
+      return;
+    }
+    renderVtResult(path, result);
+    if (result.needs_key) {
+      toast('Relatório aberto no navegador. Configure a chave do VirusTotal para ver detecções aqui.', 'info');
+    } else if (result.query?.ok && result.query.known) {
+      toast(
+        `${result.query.detected}/${result.query.total} mecanismos detectaram este arquivo.`,
+        result.query.detected ? 'error' : 'success',
+      );
+    } else {
+      toast(
+        result.query?.error || result.query?.message || opened?.message || 'Consulta concluída.',
+        result.query?.error ? 'error' : 'success',
+      );
+    }
+  });
+}
+
+async function vtUpload(path) {
+  if (!path || !state.api) return;
+  const name = path.split(/[\\/]/).pop() || path;
+  if (!window.confirm(CONFIRMS.vt_upload(name))) return;
+  const final = window.confirm(
+    `Confirmação final\n\nEnviar "${name}" para o VirusTotal? O arquivo será compartilhado com os parceiros do VirusTotal.`,
+  );
+  if (!final) return;
+  await withBusy('vt_upload', async () => {
+    const result = settings.virustotal_configured
+      ? await state.api.virustotal_upload(path)
+      : await state.api.virustotal_upload_page(path);
+    if (result?.ok) toast(result.message || 'Concluído.', 'success');
+    else toast(result?.message || result?.error || 'Envio falhou.', 'error');
+  });
+}
+
+async function saveVtKey() {
+  const input = document.getElementById('setting-vt-key');
+  if (!input) return;
+  const value = input.value.trim();
+  if (!value) {
+    toast('Digite a chave antes de salvar.', 'error');
+    return;
+  }
+  const result = await persistSettings({ virustotal_api_key: value });
+  if (result) {
+    input.value = '';
+    toast('Chave salva localmente (texto puro).', 'success');
+  }
+}
+
+async function clearVtKey() {
+  const result = await persistSettings({ virustotal_api_key: '' });
+  if (result) toast('Chave do VirusTotal removida.', 'success');
+}
+
+function shieldRow(item) {
+  const tone = { ok: 'green', aviso: 'amber', indisponivel: 'red' }[item.status] || 'amber';
+  const label = { ok: 'ok', aviso: 'atenção', indisponivel: 'indisponível' }[item.status] || item.status;
+  return `<div class="disk shield-item">
+    <div class="disk-head">
+      <span class="disk-name">${esc(item.label)} <em class="shield-status ${tone}">${esc(label)}</em></span>
+      <span class="disk-pct">${esc(item.value || '–')}</span>
+    </div>
+    <div class="disk-meta">
+      <span>${esc(item.hint || '')}</span>
+      ${item.fix ? `<button class="btn btn-ghost btn-xs" data-windows-page="${esc(item.fix)}"><span class="btn-label">Como corrigir</span></button>` : ''}
+    </div>
+  </div>`;
+}
+
+async function loadShield() {
+  if (!state.api) return;
+  setList('shield-list', skeletonLines(4));
+  try {
+    const result = await state.api.shield_diagnostics();
+    const items = result?.items || [];
+    setList(
+      'shield-list',
+      items.length ? items.map(shieldRow).join('') : emptyBox(result?.error || 'Sem dados de blindagem.'),
+    );
+  } catch (error) {
+    setList('shield-list', emptyBox(`Falha: ${error}`));
   }
 }
 
@@ -1569,6 +1967,7 @@ function threatRow(threat) {
     <div class="threat-body">
       <strong>${esc(threat.name)}</strong>
       <span><span class="sev ${severe ? 'alta' : ''}">${esc(threat.severity)}</span> · ${esc(threat.time || '–')} · ${esc(threat.action || '')}</span>
+      ${threat.files ? `<span class="threat-files" title="${esc(threat.files)}">${esc(threat.files)}</span>` : ''}
     </div>
   </li>`;
 }
@@ -1588,11 +1987,14 @@ function renderDefender(defender) {
     setText('defender-state', 'indisponível');
     setText('defender-realtime', '–');
     setText('defender-signature', '–');
+    setText('defender-cfa', '–');
     setText('defender-quickscan', '–');
+    setText('defender-fullscan', '–');
     return;
   }
   setText('defender-state', defender.enabled ? 'ativo' : 'inativo');
   setText('defender-realtime', defender.realtime ? 'Ativo' : 'Inativo');
+  setText('defender-cfa', defender.controlled_folder_access || '–');
   setText(
     'defender-signature',
     defender.signature_version
@@ -1600,12 +2002,14 @@ function renderDefender(defender) {
       : '–',
   );
   setText('defender-quickscan', defender.last_quick_scan || 'nunca');
+  setText('defender-fullscan', defender.last_full_scan || 'nunca');
 }
 
 function renderMalwarebytes(mb, error) {
   if (!mb) {
     setText('mb-state', 'indisponível');
     setText('mb-detail', error || 'Não foi possível detectar o Malwarebytes.');
+    setText('mb-service', '–');
     return;
   }
   setText('mb-state', mb.installed ? (mb.running ? 'rodando' : 'instalado') : 'não instalado');
@@ -1615,14 +2019,23 @@ function renderMalwarebytes(mb, error) {
       ? `Versão ${mb.version || '–'}${mb.exe ? ` · ${mb.exe}` : ''}`
       : 'Não detectado nesta máquina - a página funciona sem ele.',
   );
-  const button = document.querySelector('[data-action="open_malwarebytes"]');
-  if (button) button.disabled = !mb.installed;
+  setText('mb-service', mb.service || 'não encontrado');
+  document.querySelectorAll('[data-action="open_malwarebytes"], [data-action="malwarebytes_scan"]').forEach((button) => {
+    button.disabled = !mb.installed;
+  });
 }
 
 async function loadSecurity() {
   if (!state.api) return;
   setList('threat-list', skeletonLines(3));
   setList('suspicious-list', skeletonLines(3));
+  const heuristicList = document.querySelector('[data-list="heuristic-list"]');
+  if (heuristicList && !heuristicList.children.length) {
+    setList('heuristic-list', emptyItem('Clique em "Verificar agora" para analisar os sinais.'));
+    setText('heuristic-count', 'aguardando');
+  }
+  renderVtResults();
+  loadShield();
   try {
     const info = await state.api.security_info();
     state.security = info;
@@ -1784,6 +2197,625 @@ async function openProcessDetails(pid) {
   }
 }
 
+/* -------------------------------------------------------------- jogos (Hydra) */
+async function loadJogos(force = false) {
+  if (!state.api) return;
+  setList('hydra-games', skeletonLines(3));
+  setText('hydra-count', '…');
+  try {
+    const info = await state.api.hydra_games(Boolean(force));
+    state.games = info.games || [];
+    setText('hydra-count', `${state.games.length} jogo${state.games.length === 1 ? '' : 's'}`);
+    setText(
+      'hydra-note',
+      info.found
+        ? `Banco lido em ${info.db_path}${info.error ? ` (aviso: ${info.error})` : ''}`
+        : 'Biblioteca do Hydra não encontrada. Use "Escolher banco do Hydra…" para apontar a pasta.',
+    );
+    renderGames();
+    loadGameCovers();
+  } catch (error) {
+    setList('hydra-games', emptyBox(`Falha ao ler a biblioteca: ${error}`));
+    setText('hydra-count', '–');
+  }
+}
+
+function gameCard(game) {
+  return `<article class="game-card">
+    <div class="game-cover" data-cover-shop="${esc(game.shop)}" data-cover-id="${esc(game.object_id)}">
+      ${game.cover ? '<img alt="" loading="lazy">' : `<span>${esc((game.title || '?').slice(0, 1).toUpperCase())}</span>`}
+    </div>
+    <strong class="game-title" title="${esc(game.title)}">${esc(game.title)}</strong>
+    <span class="game-meta">${esc(game.shop)}${game.playtime_minutes ? ` · ${Math.round(game.playtime_minutes / 60)} h` : ''}${game.favorite ? ' · ★' : ''}</span>
+    <span class="game-exe" title="${esc(game.executable || '')}">${game.executable ? esc(shortPath(game.executable)) : 'executável não conhecido'}</span>
+    <div class="game-actions">
+      <button class="btn btn-primary btn-xs" data-action="hydra_play" data-exe="${esc(game.executable)}" ${game.executable ? '' : 'disabled'}>
+        <span class="btn-label">Jogar</span>
+      </button>
+      <button class="btn btn-ghost btn-xs" data-action="hydra_turbo">
+        <span class="btn-label">Turbo</span>
+      </button>
+    </div>
+  </article>`;
+}
+
+function renderGames() {
+  const filter = state.gamesFilter.trim().toLowerCase();
+  const games = filter
+    ? state.games.filter((game) => String(game.title).toLowerCase().includes(filter))
+    : state.games;
+  setList(
+    'hydra-games',
+    games.length ? games.map(gameCard).join('') : emptyBox('Nenhum jogo encontrado.'),
+  );
+}
+
+async function loadGameCovers() {
+  if (!state.api) return;
+  const nodes = [...document.querySelectorAll('[data-cover-shop]')].filter(
+    (node) => node.querySelector('img') && !node.dataset.coverDone,
+  );
+  for (const node of nodes.slice(0, 80)) {
+    node.dataset.coverDone = '1';
+    try {
+      const cover = await state.api.hydra_cover(node.dataset.coverShop, node.dataset.coverId);
+      if (cover?.found && cover.data_uri) node.querySelector('img').src = cover.data_uri;
+    } catch (error) {
+      /* capa é opcional */
+    }
+  }
+}
+
+async function chooseHydraDb() {
+  await withBusy('hydra_choose_db', async () => {
+    const result = await state.api.hydra_choose_db();
+    if (result?.ok) {
+      toast(result.message, 'success');
+      await loadJogos(true);
+    } else {
+      toast(result?.message || 'Seleção cancelada.', 'info');
+    }
+  });
+}
+
+/* -------------------------------------------------------------- melhoria */
+function upgradeStoreRow(store, term) {
+  return `<div class="store-row">
+    <div class="store-info">
+      <strong>${esc(store.name)}</strong>
+      <span>${esc(store.profile)} · ${esc(store.cheap_note)}</span>
+    </div>
+    <button class="btn btn-ghost btn-xs" data-action="open_store" data-store="${esc(store.key)}" data-term="${esc(term)}">
+      <span class="btn-label">Buscar</span>
+    </button>
+  </div>`;
+}
+
+function upgradeBlock(item) {
+  return `<div class="upgrade-item">
+    <div class="upgrade-head">
+      <strong>${esc(item.title)}</strong>
+      <span class="price">R$ ${item.price_low}–${item.price_high} <em>estimativa dez/2026</em></span>
+    </div>
+    <p class="muted">Ganho esperado: ${esc(item.gain)}</p>
+    <div class="store-grid">${(item.stores || []).map((store) => upgradeStoreRow(store, item.search)).join('')}</div>
+    <button class="btn btn-ghost btn-xs" data-action="open_all_stores" data-term="${esc(item.search)}">
+      <span class="btn-label">Abrir todas as buscas</span>
+    </button>
+  </div>`;
+}
+
+function renderUpgradeHardware(hardware) {
+  const cpu = hardware.cpu || {};
+  const memory = hardware.memory || {};
+  const systemDisk = hardware.system_disk || {};
+  const gpus = (hardware.gpus || []).map((gpu) => `${gpu.name}${gpu.integrated ? ' (integrada)' : ' (dedicada)'}`).join(' · ');
+  const modules = (memory.modules || [])
+    .map((module) => `${fmtBytes(module.capacity)} ${module.type}${module.speed ? ` ${module.speed} MHz` : ''}`)
+    .join(' · ');
+  const rows = [
+    ['CPU', cpu.name ? `${cpu.name} (${cpu.cores}C/${cpu.threads}T${cpu.ghz ? `, ${String(cpu.ghz).replace('.', ',')} GHz` : ''})` : '–'],
+    ['GPU', gpus || '–'],
+    ['RAM total', fmtBytes(memory.total)],
+    ['Módulos', modules || '–'],
+    ['Placa-mãe', hardware.board || '–'],
+    ['Disco do sistema', `${systemDisk.media || 'tipo desconhecido'}${systemDisk.health ? ` · ${systemDisk.health}` : ''}`],
+  ];
+  setList(
+    'upgrade-hardware',
+    rows.map(([label, value]) => `<div class="info"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join(''),
+  );
+}
+
+function renderUpgradeIssues(issues) {
+  setList(
+    'upgrade-issues',
+    issues.length
+      ? issues
+          .map(
+            (issue) => `<li class="threat heuristic ${issue.severity === 'alta' ? 'alto' : issue.severity === 'media' ? 'medio' : 'info'}">
+        <span class="risk-badge ${issue.severity === 'alta' ? 'alto' : issue.severity === 'media' ? 'medio' : 'info'}">${esc(issue.severity)}</span>
+        <div class="threat-body"><strong>${esc(issue.title)}</strong><span>${esc(issue.why)}</span></div>
+      </li>`,
+          )
+          .join('')
+      : emptyItem('Nenhuma peça limitante detectada.'),
+  );
+}
+
+function renderUpgradeRecommendations(recommendations) {
+  setList(
+    'upgrade-recommendations',
+    recommendations.length
+      ? recommendations.map(upgradeBlock).join('')
+      : emptyBox('Nenhuma recomendação no momento - o hardware parece adequado.'),
+  );
+}
+
+function renderUpgradeNewPc(newPc) {
+  if (!newPc || !newPc.needed) {
+    setList(
+      'upgrade-new-pc',
+      `<header class="card-head"><div class="card-title"><span class="card-icon" data-gloss="info" data-tone="green"></span><h3>PC novo</h3></div><span class="chip">não necessário</span></header>
+       <p class="muted">Menos de 3 peças críticas limitando: vale mais a pena melhorar esta máquina.</p>`,
+    );
+    enhanceIcons(document.querySelector('[data-list="upgrade-new-pc"]') || document);
+    return;
+  }
+  setList(
+    'upgrade-new-pc',
+    `<header class="card-head"><div class="card-title"><span class="card-icon" data-gloss="apps" data-tone="purple"></span><h3>Talvez valha um PC novo</h3></div><span class="chip">3+ peças limitando</span></header>
+     <p class="text">Com várias peças antigas, montar um PC novo pode sair melhor que trocar tudo aos poucos.</p>
+     <div class="grid">${(newPc.options || [])
+       .map((option) => `<div class="span-6">${upgradeBlock(option)}</div>`)
+       .join('')}</div>`,
+  );
+  enhanceIcons(document.querySelector('[data-list="upgrade-new-pc"]') || document);
+}
+
+async function loadMelhoria(force = false) {
+  if (!state.api) return;
+  setList('upgrade-hardware', skeletonLines(6));
+  setList('upgrade-issues', skeletonLines(3));
+  setList('upgrade-recommendations', skeletonLines(3));
+  setList('upgrade-warnings', skeletonLines(2));
+  setList('upgrade-new-pc', '');
+  try {
+    const report = await state.api.improvement_info(Boolean(force));
+    renderUpgradeHardware(report.hardware || {});
+    renderUpgradeIssues(report.issues || []);
+    renderUpgradeRecommendations(report.recommendations || []);
+    renderUpgradeNewPc(report.new_pc || {});
+    setList(
+      'upgrade-warnings',
+      (report.warnings || []).map((warning) => `<li>${esc(warning)}</li>`).join(''),
+    );
+    if (report.error) toast(`Melhoria: ${report.error}`, 'info');
+  } catch (error) {
+    setList('upgrade-hardware', emptyBox(`Falha ao detectar o hardware: ${error}`));
+    setList('upgrade-issues', emptyItem('–'));
+    setList('upgrade-recommendations', emptyBox('–'));
+    setList('upgrade-warnings', '<li>Falha na análise.</li>');
+  }
+}
+
+/* -------------------------------------------------------------- benchmark */
+function infoRow(label, value) {
+  return `<div class="info"><span>${esc(label)}</span><strong>${esc(value ?? '–')}</strong></div>`;
+}
+
+function renderCpuz(info) {
+  const cpu = info.cpu || {};
+  const clock = cpu.current_ghz
+    ? `${String(cpu.current_ghz).replace('.', ',')} GHz / ${String(cpu.max_ghz || '?').replace('.', ',')} GHz`
+    : null;
+  setList(
+    'cpuz-cpu',
+    [
+      ['Nome', cpu.name],
+      ['Fabricante', cpu.manufacturer],
+      ['Núcleos / Threads', cpu.cores ? `${cpu.cores} / ${cpu.threads}` : null],
+      ['Clock atual / máximo', clock],
+      ['Soquete', cpu.socket],
+      ['Virtualização', cpu.virtualization === null || cpu.virtualization === undefined ? null : cpu.virtualization ? 'Habilitada' : 'Desabilitada'],
+      ['Arquitetura', cpu.architecture],
+      ['Cache L2', cpu.l2_bytes ? fmtBytes(cpu.l2_bytes) : null],
+      ['Cache L3', cpu.l3_bytes ? fmtBytes(cpu.l3_bytes) : null],
+    ]
+      .filter(([, value]) => value !== null && value !== undefined && value !== '')
+      .map(([label, value]) => infoRow(label, value))
+      .join(''),
+  );
+
+  const modules = info.memory_modules || [];
+  setList(
+    'cpuz-memory',
+    [
+      ...modules.map((module) =>
+        infoRow(
+          `Módulo ${module.slot || ''}`.trim(),
+          `${fmtBytes(module.capacity)} ${module.type}${module.speed ? ` ${module.speed} MHz` : ''} - ${module.manufacturer || 'fabricante n/d'}`,
+        ),
+      ),
+      infoRow('Total instalado', fmtBytes(modules.reduce((sum, module) => sum + (module.capacity || 0), 0))),
+      infoRow('Placa-mãe', info.board),
+      infoRow('BIOS', info.bios),
+    ].join(''),
+  );
+
+  const gpuRows = [];
+  (info.gpus || []).forEach((gpu, index) => {
+    gpuRows.push(infoRow(`GPU ${index + 1}`, gpu.name));
+    gpuRows.push(infoRow('VRAM', gpu.vram_bytes ? fmtBytes(gpu.vram_bytes) : 'reportada pelo driver'));
+    gpuRows.push(infoRow('Driver', `${gpu.driver || '–'} ${gpu.driver_date || ''}`.trim()));
+    gpuRows.push(infoRow('Fabricante', gpu.vendor));
+  });
+  gpuRows.push(infoRow('WebGL', state.gpu.renderer || 'não inicializado (use o teste abaixo)'));
+  setList('cpuz-graphics', gpuRows.join(''));
+}
+
+async function loadBenchmark() {
+  if (!state.api) return;
+  setList('cpuz-cpu', skeletonLines(6));
+  setList('cpuz-memory', skeletonLines(4));
+  setList('cpuz-graphics', skeletonLines(3));
+  try {
+    const info = await state.api.cpuz_info();
+    if (info?.error) toast(`Informações: ${info.error}`, 'info');
+    renderCpuz(info || {});
+  } catch (error) {
+    setList('cpuz-cpu', emptyBox(`Falha: ${error}`));
+  }
+  gpuSetup();
+}
+
+function setupTabs() {
+  document.addEventListener('click', (event) => {
+    const tab = event.target.closest('.tab[data-tab]');
+    if (!tab) return;
+    const group = tab.closest('.card');
+    if (!group) return;
+    group.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab));
+    group.querySelectorAll('.tab-panel').forEach((panel) => {
+      panel.classList.toggle('active', panel.dataset.panel === tab.dataset.tab);
+    });
+  });
+}
+
+async function runCpuBenchmark() {
+  await withBusy('run_benchmark', async () => {
+    const result = await state.api.run_cpu_benchmark();
+    if (!result || result.ok === false) {
+      report(result || { ok: false, message: 'Falha no benchmark.' });
+      return;
+    }
+    report(result);
+    renderBenchmarkResult(result);
+  });
+}
+
+function renderBenchmarkResult(result) {
+  state.benchmark = result;
+  const max = Math.max(result.single, result.multi, 1);
+  document.querySelectorAll('[data-bench="single"]').forEach((element) => {
+    element.style.width = `${(result.single / max) * 100}%`;
+  });
+  document.querySelectorAll('[data-bench="multi"]').forEach((element) => {
+    element.style.width = `${(result.multi / max) * 100}%`;
+  });
+  setText('bench-single', `${result.single.toLocaleString('pt-BR')} ops/s`);
+  setText('bench-multi', `${result.multi.toLocaleString('pt-BR')} ops/s`);
+  setText('bench-workers', `${result.workers} processos · ${String(result.speedup).replace('.', ',')}x`);
+  const previous = result.previous;
+  if (previous && previous.multi) {
+    const delta = ((result.multi - previous.multi) / previous.multi) * 100;
+    setText(
+      'bench-compare',
+      `Comparado à execução anterior (${String(previous.at).replace('T', ' ')}): ${delta >= 0 ? '+' : ''}${delta.toFixed(1).replace('.', ',')}% no multi.`,
+    );
+  } else {
+    setText('bench-compare', 'Primeira medição desta máquina.');
+  }
+}
+
+/* -------------------------------------------------------------- stress de CPU */
+async function startStress() {
+  if (!state.api) return;
+  const seconds = Number(document.getElementById('stress-duration')?.value || 30);
+  if (!window.confirm(CONFIRMS.stress_start(seconds))) return;
+  try {
+    const result = await state.api.stress_start(seconds);
+    report(result);
+    if (result?.ok) beginStressPolling();
+  } catch (error) {
+    toast(`Falha ao iniciar o stress: ${error}`, 'error');
+  }
+}
+
+function beginStressPolling() {
+  if (state.stress.timer) return;
+  state.stress.history = [];
+  setText('stress-state', 'rodando');
+  fetchTemperature(true);
+  state.stress.timer = setInterval(async () => {
+    try {
+      const status = await state.api.stress_status();
+      state.stress.history.push({ cpu: status.cpu_percent, ram: status.ram_percent });
+      if (state.stress.history.length > 150) state.stress.history.shift();
+      drawStressChart();
+      setText(
+        'stress-info',
+        `CPU ${Number(status.cpu_percent).toFixed(1).replace('.', ',')}% · RAM ${Number(status.ram_percent).toFixed(1).replace('.', ',')}%${status.running ? ` · ${status.remaining}s restantes` : ''}`,
+      );
+      if (Date.now() - state.stress.lastTempAt > 15000) fetchTemperature(false);
+      if (!status.running) stopStressPolling();
+    } catch (error) {
+      stopStressPolling();
+    }
+  }, 1000);
+}
+
+function stopStressPolling() {
+  if (state.stress.timer) clearInterval(state.stress.timer);
+  state.stress.timer = null;
+  setText('stress-state', 'parado');
+}
+
+async function stopStress() {
+  if (!state.api) return;
+  try {
+    const result = await state.api.stress_stop();
+    report(result);
+  } catch (error) {
+    toast(`Falha ao parar: ${error}`, 'error');
+  }
+  stopStressPolling();
+}
+
+async function fetchTemperature(showToast) {
+  if (!state.api) return;
+  state.stress.lastTempAt = Date.now();
+  try {
+    const temperature = await state.api.cpu_temperature();
+    const current = document.querySelector('[data-bind="stress-info"]')?.textContent || '';
+    if (temperature.available) {
+      setText('stress-info', `${current.split(' · Temperatura')[0]} · Temperatura ${String(temperature.celsius).replace('.', ',')} °C`);
+      if (showToast) toast(`Temperatura: ${temperature.celsius} °C`, 'info');
+    } else {
+      setText('stress-info', `${current.split(' · Temperatura')[0]} · Temperatura: sensor indisponível`);
+      if (showToast) toast(`Sensor de temperatura indisponível: ${temperature.error}`, 'info');
+    }
+  } catch (error) {
+    /* temperatura é opcional */
+  }
+}
+
+function drawStressChart() {
+  const canvas = document.getElementById('stress-chart');
+  if (!canvas || !canvas.offsetParent) return;
+  drawLineChart(canvas, state.stress.history, [
+    { key: 'cpu', color: '#f43f5e' },
+    { key: 'ram', color: '#8b5cf6' },
+  ]);
+}
+
+/* -------------------------------------------------------------- GPU (WebGL) */
+const GPU_VERTEX_SHADER = `#version 300 es
+in vec2 aPosition;
+void main() { gl_Position = vec4(aPosition, 0.0, 1.0); }`;
+
+const GPU_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+uniform float uTime;
+uniform vec2 uResolution;
+out vec4 outColor;
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
+  vec2 p = uv;
+  float accum = 0.0;
+  for (int i = 0; i < 48; i++) {
+    float fi = float(i);
+    p = p * 1.31 + vec2(sin(uTime * 0.31 + fi) * 0.13, cos(uTime * 0.27 + fi * 1.31) * 0.13);
+    accum += sin(p.x * 11.0 + fi) * cos(p.y * 11.0 - fi) / (1.0 + length(p) * 7.0);
+  }
+  float glow = abs(accum);
+  vec3 color = mix(vec3(0.42, 0.02, 0.08), vec3(0.95, 0.2, 0.3), glow);
+  outColor = vec4(color * (0.4 + glow), 1.0);
+}`;
+
+function gpuSetup() {
+  const canvas = document.getElementById('gpu-canvas');
+  if (!canvas) return false;
+  if (state.gpu.program) return true;
+  const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
+  if (!gl) {
+    setText('webgl-renderer', 'WebGL2 indisponível');
+    return false;
+  }
+  state.gpu.gl = gl;
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    state.gpu.renderer = ext
+      ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))
+      : String(gl.getParameter(gl.RENDERER));
+    setText('webgl-renderer', state.gpu.renderer.slice(0, 60));
+  } catch (error) {
+    state.gpu.renderer = '';
+  }
+  const compile = (type, source) => {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(shader) || 'falha no shader');
+    }
+    return shader;
+  };
+  try {
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, GPU_VERTEX_SHADER));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, GPU_FRAGMENT_SHADER));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) || 'falha no link');
+    }
+    gl.useProgram(program);
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const position = gl.getAttribLocation(program, 'aPosition');
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+    state.gpu.program = program;
+    state.gpu.uniforms = {
+      time: gl.getUniformLocation(program, 'uTime'),
+      resolution: gl.getUniformLocation(program, 'uResolution'),
+    };
+    return true;
+  } catch (error) {
+    setText('webgl-renderer', `Falha no WebGL: ${error}`);
+    return false;
+  }
+}
+
+function startGpuTest(mode) {
+  if (state.gpu.running) {
+    toast('Já existe um teste de GPU rodando.', 'info');
+    return;
+  }
+  if (!gpuSetup()) {
+    toast('WebGL2 indisponível nesta máquina.', 'error');
+    return;
+  }
+  const canvas = document.getElementById('gpu-canvas');
+  const gl = state.gpu.gl;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  Object.assign(state.gpu, {
+    running: true,
+    mode,
+    startTime: performance.now(),
+    lastSecond: performance.now(),
+    fpsHistory: [],
+    frameTimes: [],
+  });
+  setText('gpu-fps', '–');
+  setText('gpu-low', '1% low: –');
+  setText('gpu-score', 'Score: –');
+  setText(
+    'gpu-info',
+    `${mode === 'benchmark' ? 'Medindo por 10 s' : 'Stress contínuo (máx. 5 min)'} · ${canvas.width}×${canvas.height}`,
+  );
+  state.gpu.raf = requestAnimationFrame(gpuFrame);
+}
+
+function gpuFrame(now) {
+  const gpu = state.gpu;
+  if (!gpu.running) return;
+  const gl = gpu.gl;
+  gl.uniform1f(gpu.uniforms.time, (now - gpu.startTime) / 1000);
+  gl.uniform2f(gpu.uniforms.resolution, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gpu.frameTimes.push(now);
+  if (gpu.frameTimes.length > 20000) gpu.frameTimes.shift();
+  if (now - gpu.lastSecond >= 1000) {
+    const frames = gpu.frameTimes.filter((stamp) => stamp >= gpu.lastSecond).length;
+    gpu.fpsHistory.push(frames);
+    if (gpu.fpsHistory.length > 300) gpu.fpsHistory.shift();
+    setText('gpu-fps', String(frames));
+    drawGpuChart();
+    gpu.lastSecond = now;
+  }
+  const elapsed = now - gpu.startTime;
+  if (gpu.mode === 'benchmark' && elapsed >= 10000) {
+    finishGpuBenchmark();
+    return;
+  }
+  if (gpu.mode === 'stress' && elapsed >= 5 * 60 * 1000) {
+    stopGpuTest(true);
+    return;
+  }
+  gpu.raf = requestAnimationFrame(gpuFrame);
+}
+
+function finishGpuBenchmark() {
+  const gpu = state.gpu;
+  const elapsed = Math.max(1, performance.now() - gpu.startTime);
+  const stamps = gpu.frameTimes;
+  const deltas = [];
+  for (let index = 1; index < stamps.length; index += 1) deltas.push(stamps[index] - stamps[index - 1]);
+  deltas.sort((a, b) => b - a);
+  const worstCount = Math.max(1, Math.round(deltas.length * 0.01));
+  const worstAverage = deltas.slice(0, worstCount).reduce((sum, value) => sum + value, 0) / worstCount;
+  const averageFps = (stamps.length / elapsed) * 1000;
+  const lowFps = worstAverage > 0 ? 1000 / worstAverage : 0;
+  gpu.running = false;
+  cancelAnimationFrame(gpu.raf);
+  gpu.frameTimes = [];
+  setText('gpu-low', `1% low: ${lowFps.toFixed(1).replace('.', ',')} FPS`);
+  setText('gpu-score', `Score: ${Math.round(averageFps)}`);
+  setText('gpu-info', `Concluído em ${(elapsed / 1000).toFixed(1)} s · ${stamps.length} quadros · ${document.getElementById('gpu-canvas').width}×${document.getElementById('gpu-canvas').height}`);
+  toast(`GPU: ${averageFps.toFixed(1)} FPS médios, ${lowFps.toFixed(1)} FPS no 1% low.`, 'success');
+  if (state.api) {
+    state.api.save_gpu_benchmark(averageFps, lowFps, gpu.renderer).catch(() => {});
+  }
+}
+
+function stopGpuTest(auto = false) {
+  const gpu = state.gpu;
+  if (!gpu.running) return;
+  gpu.running = false;
+  cancelAnimationFrame(gpu.raf);
+  gpu.frameTimes = [];
+  setText('gpu-info', auto ? 'Stress encerrado automaticamente (limite de 5 min).' : 'Teste interrompido.');
+}
+
+function drawGpuChart() {
+  const canvas = document.getElementById('gpu-chart');
+  if (!canvas || !canvas.offsetParent) return;
+  drawLineChart(canvas, state.gpu.fpsHistory.map((value) => ({ fps: value })), [{ key: 'fps', color: '#f43f5e' }]);
+}
+
+/* Gráfico de linhas genérico (FPS, stress) */
+function drawLineChart(canvas, points, series) {
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight || 80;
+  if (!width || !height) return;
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.strokeStyle = 'rgba(139, 149, 167, 0.12)';
+  ctx.lineWidth = 1;
+  for (let row = 1; row <= 3; row += 1) {
+    const y = (height / 4) * row;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+  if (!points.length) return;
+  const maxValue = Math.max(10, ...points.map((point) => Math.max(...series.map((item) => Number(point[item.key]) || 0))));
+  series.forEach((item) => {
+    ctx.beginPath();
+    points.forEach((point, index) => {
+      const x = points.length === 1 ? width / 2 : (index / (points.length - 1)) * width;
+      const y = height - 2 - ((Number(point[item.key]) || 0) / maxValue) * (height - 6);
+      if (index) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    });
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  });
+  ctx.fillStyle = 'rgba(139, 149, 167, 0.8)';
+  ctx.font = '9px "Segoe UI", sans-serif';
+  ctx.fillText(String(Math.round(maxValue)), 4, 10);
+}
+
 /* -------------------------------------------------------------- navegação */
 function navigate(page) {
   const button = document.querySelector(`.nav-item[data-page="${page}"]`);
@@ -1807,6 +2839,9 @@ function setupNav() {
       if (titleNode) titleNode.textContent = title;
       if (subtitleNode) subtitleNode.textContent = subtitle;
       document.querySelector('.content')?.scrollTo({ top: 0 });
+      if (state.gpu.running && state.gpu.mode === 'benchmark' && page !== 'benchmark') {
+        stopGpuTest();
+      }
       requestAnimationFrame(redrawCanvases);
       const loader = PAGE_LOADERS[page];
       if (loader) loader();
@@ -1890,6 +2925,13 @@ function setupProcesses() {
       renderAppsTable();
     });
   }
+  const gamesFilter = document.getElementById('games-filter');
+  if (gamesFilter) {
+    gamesFilter.addEventListener('input', () => {
+      state.gamesFilter = gamesFilter.value;
+      renderGames();
+    });
+  }
 }
 
 function setupResize() {
@@ -1938,6 +2980,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupActions();
   setupProcesses();
   setupSettings();
+  setupTabs();
   setupResize();
   renderAll();
   boot().then((ready) => {

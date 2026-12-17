@@ -58,13 +58,23 @@ Interface em português do Brasil, sem serviços externos: tudo roda localmente.
   (somente leitura) + atalho para o Gerenciador de Tarefas.
 - **Segurança** – status do Windows Defender (`Get-MpComputerStatus`),
   detecção do Malwarebytes (registro/SecurityCenter2/processo), verificação
-  rápida e atualização de definições do Defender, ameaças recentes
+  rápida/completa e atualização de definições do Defender, ameaças recentes
   (`Get-MpThreatDetection`) e itens suspeitos. O OpenOptimizer **não é um
   antivírus**: usa o que já existe na máquina.
 - **VPN** – lista os perfis VPN do Windows (`rasphone.pbk`), conecta/desconecta
   via `rasdial` usando as credenciais salvas do sistema, detecta clientes
   (WireGuard, OpenVPN, Mullvad, Proton VPN) e abre o assistente de nova
   conexão. **Nenhuma senha é armazenada.**
+- **Jogos** – lê a biblioteca do Hydra Launcher (LevelDB em
+  `%APPDATA%\hydralauncher-native\hydra-db`, cópia temporária, somente
+  leitura), mostra capas locais quando existem, inicia jogos com prioridade
+  alta (monitorando filhos por 30 s) e tem o **Turbo** reversível (energia +
+  Game Mode + RAM, com restauração).
+- **Melhoria** – inventário de hardware (CIM), heurísticas de peças antigas e
+  recomendações priorizadas com faixas de preço estimadas e buscas nas lojas.
+- **Benchmark** – informações estilo CPU-Z (abas Processor/Memory/Graphics),
+  benchmark single/multi com multiprocessing, stress de CPU com parada
+  garantida e benchmark/stress de GPU via WebGL2.
 
 ### Ajustes
 - **Personalização** – cor de destaque (vermelho/azul/verde/roxo via variável
@@ -174,6 +184,13 @@ dispensa o Python instalado. A interface web é embarcada no próprio EXE.
 - Game Mode: o valor anterior é salvo em
   `%APPDATA%\OtimizadorPC\game_mode_backup.json` e pode ser restaurado.
 - Debloat, Apps, Sistema e Atualizações são **somente leitura**.
+- Entradas de inicialização só saem do Run para uma chave de backup
+  (`Run-Backup-OpenOptimizer`) - nada é apagado e dá para restaurar.
+- VirusTotal: a consulta por hash **não envia nada**; o envio do arquivo exige
+  dupla confirmação e nunca aceita arquivos do sistema. A chave de API
+  (opcional) é salva em texto puro em
+  `%APPDATA%\OtimizadorPC\settings.json` e nunca é exibida de volta na
+  interface nem registrada em log.
 
 ## Limitações conhecidas
 

@@ -83,6 +83,8 @@
       <symbol id="glyph-monitor" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
       <symbol id="glyph-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
       <symbol id="glyph-power" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></symbol>
+      <symbol id="glyph-upgrade" viewBox="0 0 24 24"><path d="M12 20V7"/><path d="M6.5 12.5L12 7l5.5 5.5"/><path d="M4 20h16"/></symbol>
+      <symbol id="glyph-benchmark" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13l3.5-3.5"/><path d="M9 2h6"/><path d="M12 2v3"/></symbol>
     </defs>
   </svg>
 
@@ -118,6 +120,10 @@
           <button class="nav-item" data-page="desempenho">
             <span class="nav-icon" data-gloss="desempenho" data-tone="red"></span>
             <span>Desempenho</span>
+          </button>
+          <button class="nav-item" data-page="jogos">
+            <span class="nav-icon" data-gloss="gamepad" data-tone="rose"></span>
+            <span>Jogos</span>
           </button>
           <button class="nav-item" data-page="rede">
             <span class="nav-icon" data-gloss="rede" data-tone="blue"></span>
@@ -158,6 +164,14 @@
           <button class="nav-item" data-page="vpn">
             <span class="nav-icon" data-gloss="vpn" data-tone="blue"></span>
             <span>VPN</span>
+          </button>
+          <button class="nav-item" data-page="melhoria">
+            <span class="nav-icon" data-gloss="upgrade" data-tone="green"></span>
+            <span>Melhoria</span>
+          </button>
+          <button class="nav-item" data-page="benchmark">
+            <span class="nav-icon" data-gloss="benchmark" data-tone="amber"></span>
+            <span>Benchmark</span>
           </button>
         </nav>
 
@@ -932,7 +946,7 @@
               <div class="table-wrap">
                 <table class="proc-table">
                   <thead>
-                    <tr><th>Nome</th><th>Origem</th><th>Comando</th></tr>
+                    <tr><th>Nome</th><th>Origem</th><th>Comando</th><th class="num">Ação</th></tr>
                   </thead>
                   <tbody data-list="startup-table"></tbody>
                 </table>
@@ -945,7 +959,19 @@
                   <span class="btn-label">Atualizar lista</span>
                 </button>
               </div>
-              <p class="note">O OpenOptimizer não altera nada aqui: use o Gerenciador de Tarefas para habilitar ou desabilitar programas.</p>
+              <p class="note">O OpenOptimizer não apaga nada aqui: "Desativar" move a entrada para uma chave de backup reversível (Run-Backup-OpenOptimizer) e pode ser restaurada.</p>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="lock" data-tone="teal"></span>
+                  <h3>Quarentena reversível</h3>
+                </div>
+                <span class="chip" data-bind="quarantine-count">–</span>
+              </header>
+              <div class="stack" data-list="quarantine-list"></div>
+              <p class="note">Cada entrada desativada fica em HKCU/HKLM\...\Run-Backup-OpenOptimizer com registro em %APPDATA%\OtimizadorPC\quarantine.json. Nada é apagado.</p>
             </article>
           </div>
         </section>
@@ -964,11 +990,16 @@
               <div class="stat-row">
                 <div class="stat"><span>Proteção em tempo real</span><strong data-bind="defender-realtime">–</strong></div>
                 <div class="stat"><span>Assinaturas</span><strong data-bind="defender-signature">–</strong></div>
+                <div class="stat"><span>Pasta controlada</span><strong data-bind="defender-cfa">–</strong></div>
                 <div class="stat"><span>Última verificação rápida</span><strong data-bind="defender-quickscan">–</strong></div>
+                <div class="stat"><span>Última verificação completa</span><strong data-bind="defender-fullscan">–</strong></div>
               </div>
               <div class="card-actions">
                 <button class="btn btn-primary" data-action="defender_scan">
                   <span class="btn-label">Verificação rápida</span>
+                </button>
+                <button class="btn btn-ghost" data-action="defender_full_scan">
+                  <span class="btn-label">Verificação completa</span>
                 </button>
                 <button class="btn btn-ghost" data-action="defender_update">
                   <span class="btn-label">Atualizar definições</span>
@@ -977,7 +1008,7 @@
                   <span class="btn-label">Segurança do Windows</span>
                 </button>
               </div>
-              <p class="note">Verificação e atualização podem exigir administrador e demorar alguns minutos.</p>
+              <p class="note">Verificação e atualização podem exigir administrador e demorar vários minutos (a completa pode levar horas).</p>
             </article>
 
             <article class="card span-6">
@@ -989,12 +1020,18 @@
                 <span class="chip" data-bind="mb-state">–</span>
               </header>
               <p class="muted" data-bind="mb-detail">Consultando…</p>
+              <div class="stat-row">
+                <div class="stat"><span>Serviço</span><strong data-bind="mb-service">–</strong></div>
+              </div>
               <div class="card-actions">
                 <button class="btn btn-primary" data-action="open_malwarebytes">
                   <span class="btn-label">Abrir Malwarebytes</span>
                 </button>
+                <button class="btn btn-ghost" data-action="malwarebytes_scan">
+                  <span class="btn-label">Verificação pelo Malwarebytes</span>
+                </button>
               </div>
-              <p class="note">O OpenOptimizer não é um antivírus: ele mostra e usa o que já existe na máquina.</p>
+              <p class="note">O OpenOptimizer não é um antivírus: ele mostra e usa o que já existe na máquina. A verificação é iniciada na janela do Malwarebytes (sem comandos inventados).</p>
             </article>
 
             <article class="card span-6">
@@ -1017,6 +1054,52 @@
                 <span class="chip">não é veredito de vírus</span>
               </header>
               <ul class="threat-list" data-list="suspicious-list"></ul>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="activity" data-tone="red"></span>
+                  <h3>Verificador heurístico - não substitui um antivírus</h3>
+                </div>
+                <div class="card-tools">
+                  <span class="chip" data-bind="heuristic-count">–</span>
+                  <button class="btn btn-primary btn-sm" data-action="heuristic_scan">
+                    <span class="btn-label">Verificar agora</span>
+                  </button>
+                </div>
+              </header>
+              <p class="text">Sinais de atenção analisados localmente: assinatura digital de executáveis da inicialização e de processos em pastas de usuário, tarefas agendadas apontando para pastas temporárias, arquivo hosts alterado, conexões de rede de processos suspeitos e serviços fora dos diretórios usuais. <strong>Um sinal não confirma malware.</strong></p>
+              <ul class="threat-list heuristic-list" data-list="heuristic-list"></ul>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="lock" data-tone="teal"></span>
+                  <h3>Diagnóstico de blindagem</h3>
+                </div>
+                <span class="chip">somente leitura</span>
+              </header>
+              <div class="stack" data-list="shield-list"></div>
+              <p class="note">Cada item tem um atalho para a configuração oficial do Windows - o OpenOptimizer não altera essas configurações.</p>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="globe" data-tone="blue"></span>
+                  <h3>VirusTotal</h3>
+                </div>
+                <span class="chip" data-bind="vt-state">–</span>
+              </header>
+              <p class="text">Consulta por <strong>hash SHA-256</strong> (sem enviar nada) ou envio do arquivo com sua confirmação. O envio pela API exige chave configurada em Configurações; sem chave, o arquivo é enviado manualmente pela página do VirusTotal. <strong>Nunca envie arquivos com dados pessoais</strong>: o que é enviado passa a ser compartilhado com os parceiros do VirusTotal.</p>
+              <div class="card-actions">
+                <button class="btn btn-ghost" data-windows-page="security">
+                  <span class="btn-label">Segurança do Windows</span>
+                </button>
+              </div>
+              <ul class="threat-list" data-list="vt-results"></ul>
             </article>
           </div>
         </section>
@@ -1131,6 +1214,19 @@
                 <span>Mostrar ping no dashboard</span>
                 <input type="checkbox" id="setting-ping" class="toggle">
               </label>
+              <label class="setting-row setting-column">
+                <span>Chave de API do VirusTotal <em class="muted-inline">(opcional - salva localmente em texto puro)</em></span>
+                <span class="key-row">
+                  <input class="input" id="setting-vt-key" type="password" placeholder="Sem chave configurada" autocomplete="off">
+                  <button class="btn btn-ghost btn-sm" data-action="save_vt_key">
+                    <span class="btn-label">Salvar</span>
+                  </button>
+                  <button class="btn btn-ghost btn-sm" data-action="clear_vt_key">
+                    <span class="btn-label">Remover</span>
+                  </button>
+                </span>
+                <span class="muted-inline" data-bind="vt-key-state">–</span>
+              </label>
             </article>
 
             <article class="card span-6">
@@ -1178,6 +1274,229 @@
                 <div class="stat"><span>Versão</span><strong data-bind="app-version">–</strong></div>
                 <div class="stat"><span>Tempo aberto</span><strong data-bind="app-uptime">–</strong></div>
                 <div class="stat"><span>Privilégios</span><strong data-bind="admin-badge">–</strong></div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Jogos (Hydra) ========================= -->
+        <section class="page" id="page-jogos">
+          <div class="grid">
+            <article class="card span-8">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="gamepad" data-tone="red"></span>
+                  <h3>Biblioteca do Hydra Launcher</h3>
+                </div>
+                <div class="card-tools">
+                  <span class="chip" data-bind="hydra-count">–</span>
+                  <button class="btn btn-ghost btn-sm" data-action="hydra_refresh">
+                    <span class="btn-label">Atualizar</span>
+                  </button>
+                </div>
+              </header>
+              <p class="text">Leitura <strong>somente leitura</strong> do banco do Hydra Launcher (LevelDB, copiado para uma pasta temporária). O OpenOptimizer nunca escreve nos arquivos do Hydra.</p>
+              <div class="toolbar">
+                <input class="input" id="games-filter" type="search" placeholder="Filtrar jogos por título…">
+                <button class="btn btn-ghost" data-action="hydra_choose_db">
+                  <span class="btn-label">Escolher banco do Hydra…</span>
+                </button>
+                <button class="btn btn-primary" data-action="hydra_open">
+                  <span class="btn-label">Abrir no Hydra</span>
+                </button>
+              </div>
+              <p class="muted" data-bind="hydra-note">Procurando a biblioteca…</p>
+              <div class="games-grid" data-list="hydra-games"></div>
+            </article>
+
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="bolt" data-tone="amber"></span>
+                  <h3>Turbo (reversível)</h3>
+                </div>
+              </header>
+              <p class="text">Ajusta energia para <strong>Alto desempenho</strong> (guardando o plano anterior), liga o Game Mode (com backup do valor) e libera RAM. <strong>Não garante FPS</strong>: são ajustes reversíveis do sistema, não mágica.</p>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="hydra_turbo">
+                  <span class="btn-label">Aplicar Turbo</span>
+                </button>
+                <button class="btn btn-ghost" data-action="hydra_turbo_restore">
+                  <span class="btn-label">Restaurar</span>
+                </button>
+              </div>
+              <p class="note">Restaurar devolve o plano de energia salvo e o Game Mode anterior. Pode exigir administrador.</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Melhoria ========================= -->
+        <section class="page" id="page-melhoria">
+          <div class="grid">
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="upgrade" data-tone="green"></span>
+                  <h3>Hardware detectado</h3>
+                </div>
+                <div class="card-tools">
+                  <span class="chip">somente leitura</span>
+                  <button class="btn btn-ghost btn-sm" data-action="melhoria_refresh">
+                    <span class="btn-label">Atualizar</span>
+                  </button>
+                </div>
+              </header>
+              <div class="info-grid" data-list="upgrade-hardware"></div>
+              <p class="note">Fonte (PSU) não é detectável por software - confira a etiqueta física.</p>
+            </article>
+
+            <article class="card span-5">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="alert" data-tone="rose"></span>
+                  <h3>Peças antigas/limitantes</h3>
+                </div>
+                <span class="chip">estimativa</span>
+              </header>
+              <ul class="threat-list" data-list="upgrade-issues"></ul>
+            </article>
+
+            <article class="card span-7">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="upgrade" data-tone="red"></span>
+                  <h3>Recomendações priorizadas</h3>
+                </div>
+                <span class="chip">SSD › RAM › GPU › CPU › fonte</span>
+              </header>
+              <div class="stack" data-list="upgrade-recommendations"></div>
+            </article>
+
+            <article class="card span-12" data-list="upgrade-new-pc"></article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="info" data-tone="amber"></span>
+                  <h3>Avisos importantes</h3>
+                </div>
+              </header>
+              <ul class="check-list warn-list" data-list="upgrade-warnings"></ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Benchmark & Stress ========================= -->
+        <section class="page" id="page-benchmark">
+          <div class="grid">
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="cpu" data-tone="teal"></span>
+                  <h3>Informações do hardware</h3>
+                </div>
+                <span class="chip">estilo CPU-Z</span>
+              </header>
+              <div class="tabs">
+                <button class="tab active" data-tab="cpu">Processor</button>
+                <button class="tab" data-tab="memory">Memory</button>
+                <button class="tab" data-tab="graphics">Graphics</button>
+              </div>
+              <div class="tab-panel active" data-panel="cpu">
+                <div class="cpuz-grid" data-list="cpuz-cpu"></div>
+              </div>
+              <div class="tab-panel" data-panel="memory">
+                <div class="cpuz-grid" data-list="cpuz-memory"></div>
+              </div>
+              <div class="tab-panel" data-panel="graphics">
+                <div class="cpuz-grid" data-list="cpuz-graphics"></div>
+              </div>
+            </article>
+
+            <article class="card span-6">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="activity" data-tone="red"></span>
+                  <h3>Benchmark de CPU</h3>
+                </div>
+                <span class="chip" data-bind="bench-workers">–</span>
+              </header>
+              <div class="bench-bars">
+                <div class="bench-row">
+                  <span class="bench-label">Single</span>
+                  <div class="bench-track"><div class="bench-fill single" data-bench="single"></div></div>
+                  <strong data-bind="bench-single">–</strong>
+                </div>
+                <div class="bench-row">
+                  <span class="bench-label">Multi</span>
+                  <div class="bench-track"><div class="bench-fill multi" data-bench="multi"></div></div>
+                  <strong data-bind="bench-multi">–</strong>
+                </div>
+              </div>
+              <p class="muted" data-bind="bench-compare">Sem medições anteriores.</p>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="run_benchmark">
+                  <span class="btn-label">Executar benchmark</span>
+                </button>
+              </div>
+              <p class="note">Carga determinística (matemática + SHA-256 + zlib) por ~1 s em cada modo. O multi usa multiprocessing (1 processo por núcleo físico, máx. 16). O histórico fica em %APPDATA%\OtimizadorPC\benchmark_history.json.</p>
+            </article>
+
+            <article class="card span-6">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="power" data-tone="amber"></span>
+                  <h3>Stress de CPU</h3>
+                </div>
+                <span class="chip" data-bind="stress-state">parado</span>
+              </header>
+              <div class="toolbar">
+                <select id="stress-duration" class="select">
+                  <option value="10">10 s</option>
+                  <option value="30" selected>30 s</option>
+                  <option value="60">60 s</option>
+                </select>
+                <button class="btn btn-danger" data-action="stress_start">
+                  <span class="btn-label">Iniciar stress</span>
+                </button>
+                <button class="btn btn-ghost" data-action="stress_stop">
+                  <span class="btn-label">Parar</span>
+                </button>
+              </div>
+              <canvas class="spark spark-xl" id="stress-chart" height="120"></canvas>
+              <p class="muted" data-bind="stress-info">CPU: – · RAM: – · Temperatura: –</p>
+              <p class="note">Aviso: o stress aquece o PC. Ele para sozinho no tempo escolhido (máx. 5 min) e há sempre um botão Parar.</p>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="gamepad" data-tone="purple"></span>
+                  <h3>Benchmark & Stress de GPU (WebGL)</h3>
+                </div>
+                <span class="chip" data-bind="webgl-renderer">–</span>
+              </header>
+              <div class="gpu-layout">
+                <canvas id="gpu-canvas" class="gpu-canvas" width="640" height="360"></canvas>
+                <div class="gpu-side">
+                  <div class="metric"><strong data-bind="gpu-fps">–</strong><span class="metric-unit">FPS</span></div>
+                  <p class="muted" data-bind="gpu-low">1% low: –</p>
+                  <p class="muted" data-bind="gpu-score">Score: –</p>
+                  <p class="muted" data-bind="gpu-info">Aguardando teste…</p>
+                  <canvas class="spark" id="gpu-chart" height="70"></canvas>
+                  <div class="card-actions">
+                    <button class="btn btn-primary" data-action="gpu_benchmark">
+                      <span class="btn-label">Benchmark (10 s)</span>
+                    </button>
+                    <button class="btn btn-danger" data-action="gpu_stress">
+                      <span class="btn-label">Stress GPU</span>
+                    </button>
+                    <button class="btn btn-ghost" data-action="gpu_stop">
+                      <span class="btn-label">Parar</span>
+                    </button>
+                  </div>
+                  <p class="note">Usa a GPU real via WebGL2 (shader pesado). O stress para sozinho após 5 minutos. Score = FPS médio.</p>
+                </div>
               </div>
             </article>
           </div>

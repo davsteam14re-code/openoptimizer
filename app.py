@@ -14,6 +14,7 @@ Uso:
 from __future__ import annotations
 
 import importlib.metadata
+import multiprocessing
 import os
 import platform
 import sys
@@ -31,7 +32,7 @@ import backend
 
 APP_NAME = "OpenOptimizer"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -58,6 +59,10 @@ if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
 else:
     BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
+
+# Referência da janela para o seletor de arquivos (fora do objeto API, para o
+# pywebview não tentar serializar a janela ao expor a API ao JavaScript).
+_WINDOW_REF: dict = {"window": None}
 
 
 # ---------------------------------------------------------------------------
@@ -557,12 +562,23 @@ class API:
 
     # -- configurações ----------------------------------------------------
     def get_settings(self) -> dict:
-        return backend.load_settings()
+        saved = backend.load_settings()
+        # A chave do VirusTotal nunca é devolvida à interface.
+        return {
+            **saved,
+            "virustotal_api_key": "",
+            "virustotal_configured": bool(saved.get("virustotal_api_key")),
+        }
 
     def update_settings(self, values) -> dict:
         try:
             saved = backend.save_settings(values if isinstance(values, dict) else {})
-            return {"ok": True, "settings": saved, "message": "Configurações salvas."}
+            public = {
+                **saved,
+                "virustotal_api_key": "",
+                "virustotal_configured": bool(saved.get("virustotal_api_key")),
+            }
+            return {"ok": True, "settings": public, "message": "Configurações salvas."}
         except Exception as exc:
             message = f"Não foi possível salvar as configurações: {exc}"
             self._add_log("ERRO", message)
@@ -771,6 +787,70 @@ class API:
         finally:
             self._end_action("defender_update")
 
+    def defender_full_scan(self) -> dict:
+        if not self._begin_action("defender_scan"):
+            return {"ok": False, "message": "Aguarde: já existe uma verificação em andamento."}
+        try:
+            result = backend.defender_full_scan()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            self._cache.invalidate("defender")
+            self._cache.invalidate("threats")
+            self._cache.invalidate("score")
+            return result
+        except Exception as exc:
+            message = f"Não foi possível concluir a verificação completa: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("defender_scan")
+
+    def malwarebytes_scan(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_malwarebytes_scan()}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def heuristic_scan(self) -> dict:
+        """Verificação heurística honesta (não substitui um antivírus)."""
+        if not self._begin_action("heuristic_scan"):
+            return {"ok": False, "message": "Aguarde: já existe uma verificação heurística em andamento.", "findings": []}
+        try:
+            value = self._cache.get_sync("heuristic", 120.0, backend.heuristic_scan)
+            if isinstance(value, dict) and "findings" in value:
+                return {"ok": True, **value}
+            return {"ok": False, "message": str(value)[:200], "findings": []}
+        except Exception as exc:
+            message = f"Falha na verificação heurística: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message, "findings": []}
+        finally:
+            self._end_action("heuristic_scan")
+
+    def startup_quarantine(self) -> dict:
+        try:
+            return {"items": backend.quarantined_entries(), "error": None}
+        except Exception as exc:
+            return {"items": [], "error": str(exc)}
+
+    def quarantine_startup(self, origin, name) -> dict:
+        result = backend.quarantine_startup_entry(origin, name)
+        self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+        return result
+
+    def restore_startup(self, origin, name) -> dict:
+        result = backend.restore_startup_entry(origin, name)
+        self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+        return result
+
+    def shield_diagnostics(self) -> dict:
+        """Firewall, UAC, BitLocker, atualizações e políticas (somente leitura)."""
+        updates = self._cache.get_sync("updates", UPDATES_TTL, backend.recent_updates)
+        update_items = updates if isinstance(updates, list) else []
+        value = self._cache.get_sync(
+            "shield", 120.0, lambda: backend.shield_diagnostics(update_items)
+        )
+        return value if isinstance(value, dict) else {"items": [], "error": str(value)[:200]}
+
     def open_malwarebytes(self) -> dict:
         try:
             return {"ok": True, "message": backend.open_malwarebytes()}
@@ -786,14 +866,181 @@ class API:
         "security": "windowsdefender:",
     }
 
+    _WINDOWS_PROGRAMS = {
+        "uac": ["UserAccountControlSettings.exe"],
+        "firewall": ["control.exe", "/name", "Microsoft.WindowsFirewall"],
+        "bitlocker": ["control.exe", "/name", "Microsoft.BitLockerDriveEncryption"],
+    }
+
     def open_windows_page(self, section: str) -> dict:
-        uri = self._WINDOWS_PAGES.get(str(section))
+        key = str(section)
+        program = self._WINDOWS_PROGRAMS.get(key)
+        if program:
+            try:
+                return {"ok": True, "message": backend.launch_program(program)}
+            except Exception as exc:
+                return {"ok": False, "message": f"Não foi possível abrir a página do Windows: {exc}"}
+        uri = self._WINDOWS_PAGES.get(key)
         if not uri:
             return {"ok": False, "message": "Página do Windows desconhecida."}
         try:
             return {"ok": True, "message": backend.open_uri(uri)}
         except Exception as exc:
             return {"ok": False, "message": f"Não foi possível abrir a página do Windows: {exc}"}
+
+    # -- VirusTotal ----------------------------------------------------------
+    def _virustotal_key(self) -> str:
+        return str(backend.load_settings().get("virustotal_api_key") or "")
+
+    def virustotal_hash(self, path) -> dict:
+        """SHA-256 do arquivo, calculado em streaming."""
+        try:
+            target = os.path.abspath(str(path))
+            if not os.path.isfile(target):
+                return {"ok": False, "error": "Arquivo não encontrado."}
+            digest = backend.sha256_file(target)
+            return {"ok": True, "sha256": digest, "short": digest[:12] + "…", "path": target}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def virustotal_open(self, sha256) -> dict:
+        """Abre o relatório do hash no site do VirusTotal (consulta, sem upload)."""
+        try:
+            return {"ok": True, "message": backend.open_virustotal(sha256)}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def virustotal_check(self, path) -> dict:
+        """Hash + (se houver chave) o relatório do VirusTotal para o hash."""
+        hashed = self.virustotal_hash(path)
+        if not hashed.get("ok"):
+            return hashed
+        key = self._virustotal_key()
+        result = {
+            "ok": True,
+            "sha256": hashed["sha256"],
+            "short": hashed["short"],
+            "needs_key": not bool(key),
+            "query": backend.virustotal_query(key, hashed["sha256"]) if key else None,
+        }
+        return result
+
+    def virustotal_upload_page(self, path) -> dict:
+        """Copia o caminho e abre a página de envio manual do VirusTotal."""
+        try:
+            target = os.path.abspath(str(path))
+            message = backend.copy_to_clipboard(target)
+            backend.open_virustotal_upload()
+            return {"ok": True, "message": f"{message} Cole o caminho na página do VirusTotal."}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def virustotal_upload(self, path) -> dict:
+        """Envia o arquivo pela API v3 (exige chave e confirmação na interface)."""
+        key = self._virustotal_key()
+        if not key:
+            return {"ok": False, "message": "Configure a chave de API nas Configurações (ou use o envio manual)."}
+        if not self._begin_action("virustotal_upload"):
+            return {"ok": False, "message": "Aguarde: já existe um envio em andamento."}
+        try:
+            result = backend.virustotal_upload(key, path)
+            if result.get("ok"):
+                try:
+                    digest = backend.sha256_file(os.path.abspath(str(path)))
+                    backend.open_virustotal(digest)
+                    result["sha256"] = digest
+                    result["message"] = (result.get("message") or "Enviado.") + " Relatório aberto no navegador."
+                except Exception as exc:
+                    result["message"] = (result.get("message") or "Enviado.") + f" (não abriu o relatório: {exc})"
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message") or result.get("error") or "Envio ao VirusTotal")
+            return result
+        except Exception as exc:
+            message = f"Falha ao enviar ao VirusTotal: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("virustotal_upload")
+
+    def copy_text(self, text) -> dict:
+        try:
+            return {"ok": True, "message": backend.copy_to_clipboard(str(text)[:4000])}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    # -- Jogos (Hydra Launcher) ---------------------------------------------
+    def hydra_games(self, force: bool = False) -> dict:
+        if force:
+            self._cache.invalidate("hydra-games")
+        custom = backend.load_settings().get("hydra_db_path") or None
+        value = self._cache.get_sync("hydra-games", 120.0, lambda: backend.hydra_games(custom))
+        if isinstance(value, dict):
+            return value
+        return {"found": False, "games": [], "db_path": None, "error": str(value)[:200]}
+
+    def hydra_cover(self, shop, object_id) -> dict:
+        key = f"hydra-cover:{shop}:{object_id}"
+        return self._cache.get_sync(key, 300.0, lambda: backend.hydra_cover(shop, object_id))
+
+    def hydra_choose_db(self) -> dict:
+        """Deixa o usuário escolher a pasta do banco do Hydra (seletor nativo)."""
+        window = _WINDOW_REF.get("window")
+        if window is None:
+            return {"ok": False, "message": "Janela indisponível para o seletor de arquivos."}
+        try:
+            import webview
+
+            selection = window.create_file_dialog(webview.FOLDER_DIALOG)
+        except Exception as exc:
+            return {"ok": False, "message": f"Não foi possível abrir o seletor: {exc}"}
+        if not selection:
+            return {"ok": False, "message": "Seleção cancelada."}
+        folder = selection[0] if isinstance(selection, (list, tuple)) else selection
+        if backend.hydra_db_dir(str(folder)) is None:
+            return {"ok": False, "message": "A pasta escolhida não contém um banco do Hydra (hydra-db)."}
+        backend.save_settings({"hydra_db_path": str(folder)})
+        self._cache.invalidate("hydra-games")
+        return {"ok": True, "message": f"Banco do Hydra definido: {folder}", "path": str(folder)}
+
+    def hydra_open(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_hydra()}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def hydra_play(self, executable) -> dict:
+        result = backend.hydra_play(executable)
+        self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+        return result
+
+    def hydra_turbo(self) -> dict:
+        if not self._begin_action("hydra_turbo"):
+            return {"ok": False, "message": "Aguarde: já existe uma otimização em andamento."}
+        try:
+            result = backend.turbo_apply()
+            self._cache.invalidate("power")
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha no Turbo: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("hydra_turbo")
+
+    def hydra_turbo_restore(self) -> dict:
+        if not self._begin_action("hydra_turbo"):
+            return {"ok": False, "message": "Aguarde: já existe uma otimização em andamento."}
+        try:
+            result = backend.turbo_restore()
+            self._cache.invalidate("power")
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha ao restaurar o Turbo: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("hydra_turbo")
 
     # -- VPN ---------------------------------------------------------------
     def vpn_info(self) -> dict:
@@ -858,6 +1105,97 @@ class API:
     def open_new_vpn_connection(self) -> dict:
         try:
             return {"ok": True, "message": backend.open_new_vpn_connection()}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    # -- Melhoria ------------------------------------------------------------
+    def improvement_info(self, force: bool = False) -> dict:
+        if force:
+            self._cache.invalidate("improvement")
+        value = self._cache.get_sync("improvement", 300.0, backend.improvement_report)
+        if isinstance(value, dict):
+            return value
+        return {
+            "hardware": {},
+            "issues": [],
+            "recommendations": [],
+            "new_pc": {"needed": False, "options": []},
+            "warnings": [str(value)[:200]],
+            "error": str(value)[:200],
+        }
+
+    def open_store_search(self, store, term) -> dict:
+        try:
+            url = backend.store_search_url(store, term)
+            backend.open_uri(url)
+            return {"ok": True, "message": f"Busca aberta: {url}"}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def open_all_store_searches(self, term) -> dict:
+        opened: list[str] = []
+        errors: list[str] = []
+        for store in backend.UPGRADE_STORES:
+            try:
+                backend.open_uri(backend.store_search_url(store["key"], term))
+                opened.append(store["name"])
+            except Exception as exc:
+                errors.append(f"{store['name']}: {exc}")
+        return {
+            "ok": bool(opened),
+            "message": f"Buscas abertas: {', '.join(opened)}."
+            + (f" Falhas: {'; '.join(errors)}" if errors else ""),
+        }
+
+    # -- Benchmark & Stress --------------------------------------------------
+    def cpuz_info(self) -> dict:
+        value = self._cache.get_sync("cpuz", 120.0, backend.cpu_z_info)
+        if isinstance(value, dict):
+            return value
+        return {"error": str(value)[:200], "cpu": {}, "gpus": [], "memory_modules": []}
+
+    def run_cpu_benchmark(self) -> dict:
+        if not self._begin_action("cpu_benchmark"):
+            return {"ok": False, "message": "Aguarde: já existe um benchmark em andamento."}
+        try:
+            self._add_log("INFO", "Benchmark de CPU iniciado.")
+            result = backend.cpu_benchmark(1.0)
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha no benchmark: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("cpu_benchmark")
+
+    def stress_start(self, seconds=30) -> dict:
+        try:
+            result = backend.cpu_stress_start(seconds)
+            if result.get("ok"):
+                self._add_log("INFO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            return {"ok": False, "message": f"Falha ao iniciar o stress: {exc}"}
+
+    def stress_stop(self) -> dict:
+        try:
+            result = backend.cpu_stress_stop()
+            self._add_log("INFO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def stress_status(self) -> dict:
+        return backend.cpu_stress_status()
+
+    def cpu_temperature(self) -> dict:
+        return self._cache.get_sync("temperature", 10.0, backend.cpu_temperature)
+
+    def save_gpu_benchmark(self, avg, low, renderer) -> dict:
+        try:
+            backend.save_gpu_benchmark(avg, low, renderer)
+            return {"ok": True, "message": "Resultado da GPU salvo no histórico local."}
         except Exception as exc:
             return {"ok": False, "message": str(exc)}
 
@@ -1101,7 +1439,10 @@ def run_selftest() -> int:
 
     print("\nConfigurações:")
     try:
-        print(f"  atuais: {backend.load_settings()}")
+        current = backend.load_settings()
+        if current.get("virustotal_api_key"):
+            current = {**current, "virustotal_api_key": "••• (oculta)"}
+        print(f"  atuais: {current}")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
             saved = backend.save_settings(
@@ -1146,16 +1487,26 @@ def run_selftest() -> int:
         if defender.get("available"):
             print(
                 f"  Defender: tempo real {'ativo' if defender.get('realtime') else 'inativo'} | "
+                f"pasta controlada {defender.get('controlled_folder_access')} | "
                 f"assinaturas {defender.get('signature_version')} "
                 f"({defender.get('signature_age_days')} dia(s))"
             )
         else:
             print(f"  AVISO: Defender indisponível ({defender.get('error')})")
-        print(f"  ameaças recentes: {len(backend.recent_threats())}")
+        threats = backend.recent_threats()
+        print(f"  ameaças recentes: {len(threats)}")
+        if threats:
+            first = threats[0]
+            print(
+                f"    {first['name'][:40]} | {first['severity']} | {first['time']} | "
+                f"{(first.get('files') or 'sem caminho')[:50]}"
+            )
         malwarebytes = backend.malwarebytes_status()
+        service = malwarebytes.get("service")
         print(
             f"  Malwarebytes: {'instalado' if malwarebytes['installed'] else 'não instalado'}"
             f"{' (rodando)' if malwarebytes['running'] else ''}"
+            f"{f' | serviço: {service}' if service else ''}"
         )
         suspicious = backend.suspicious_items()
         print(
@@ -1163,6 +1514,97 @@ def run_selftest() -> int:
             f"{len(suspicious['startup'])} entrada(s) de inicialização"
         )
         print(f"  reinício pendente: {backend.pending_reboot_reasons() or 'não'}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nVerificador heurístico (não substitui antivírus):")
+    try:
+        result = backend.heuristic_scan()
+        counts = result.get("counts") or {}
+        print(
+            f"  {len(result.get('findings') or [])} sinal(is): "
+            f"{counts.get('alto', 0)} alto, {counts.get('medio', 0)} médio, {counts.get('info', 0)} info"
+        )
+        categories: dict[str, int] = {}
+        for finding in result.get("findings") or []:
+            categories[finding["category"]] = categories.get(finding["category"], 0) + 1
+        for category, count in sorted(categories.items()):
+            print(f"    {category}: {count}")
+        for error in result.get("errors") or []:
+            print(f"  AVISO: {error}")
+        statuses = backend._signature_statuses([sys.executable])
+        own = next(iter(statuses.values()), None)
+        if own is None:
+            failures += 1
+            print("  ERRO: nenhuma assinatura lida para o próprio Python")
+        else:
+            print(f"  assinatura do Python atual: {own['status']}")
+        hosts = backend._hosts_findings()
+        print(f"  hosts: {len(hosts)} achado(s) além do padrão")
+        services = backend._service_findings()
+        print(f"  serviços fora dos diretórios usuais: {len(services)}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nBlindagem do sistema (somente leitura):")
+    try:
+        shield = backend.shield_diagnostics()
+        for item in shield.get("items") or []:
+            print(f"  {item['label']:<12} {item['status']:<12} {item['value']}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nQuarentena reversível (chave de teste):")
+    try:
+        winreg = backend._winreg()
+        source = r"Software\OpenOptimizerTest\Run"
+        backup = r"Software\OpenOptimizerTest\Run-Backup-OpenOptimizer"
+        value_name = "TesteOpenOptimizer"
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, source, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, value_name, 0, winreg.REG_SZ, r"C:\teste\app.exe --arg")
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                record = Path(folder) / "quarantine.json"
+                moved = backend.quarantine_startup_entry(
+                    "HKCU", value_name, source_subkey=source, backup_subkey=backup, record_path=record
+                )
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, backup, 0, winreg.KEY_READ) as key:
+                    saved, _ = winreg.QueryValueEx(key, value_name)
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, source, 0, winreg.KEY_READ) as key:
+                    try:
+                        winreg.QueryValueEx(key, value_name)
+                        still_there = True
+                    except FileNotFoundError:
+                        still_there = False
+                restored = backend.restore_startup_entry(
+                    "HKCU", value_name, source_subkey=source, backup_subkey=backup, record_path=record
+                )
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, source, 0, winreg.KEY_READ) as key:
+                    back, _ = winreg.QueryValueEx(key, value_name)
+                if moved.get("ok") and not still_there and saved == r"C:\teste\app.exe --arg" and restored.get("ok") and back == saved:
+                    print("  mover para backup, ler e restaurar: ok")
+                else:
+                    failures += 1
+                    print(f"  ERRO: quarentena não funcionou ({moved}, {restored})")
+        finally:
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, source, 0, winreg.KEY_SET_VALUE) as key:
+                    winreg.DeleteValue(key, value_name)
+            except OSError:
+                pass
+            for subkey in (source, backup):
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, subkey)
+                except OSError:
+                    pass
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, r"Software\OpenOptimizerTest")
+            except OSError:
+                pass
+            print("  chaves de teste removidas")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")
@@ -1214,6 +1656,146 @@ def run_selftest() -> int:
             print("  ERRO: conexão inexistente foi aceita!")
         else:
             print(f"  conexão inexistente recusada: {refused['message'][:80]}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nVirusTotal:")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            sample = Path(folder) / "amostra.txt"
+            sample.write_text("abc", encoding="utf-8")
+            digest = backend.sha256_file(str(sample))
+        expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        if digest == expected:
+            print(f"  hash de arquivo conhecido: ok ({digest[:16]}…)")
+        else:
+            failures += 1
+            print(f"  ERRO: hash inesperado {digest}")
+        mocked = backend._parse_virustotal_file_response(
+            {
+                "data": {
+                    "attributes": {
+                        "last_analysis_stats": {"malicious": 2, "suspicious": 1, "undetected": 60, "harmless": 0},
+                        "last_analysis_results": {
+                            "EngineA": {"category": "malicious", "result": "Trojan.Test"},
+                            "EngineB": {"category": "malicious", "result": "Malware.X"},
+                            "EngineC": {"category": "undetected", "result": None},
+                        },
+                        "popular_threat_classification": {"suggested_threat_label": "trojan.test/xx"},
+                    }
+                }
+            }
+        )
+        if mocked["detected"] == 3 and mocked["total"] == 63 and len(mocked["engines"]) == 2:
+            print(f"  parser mockado: {mocked['detected']}/{mocked['total']} mecanismos, ameaça '{mocked['threat']}'")
+        else:
+            failures += 1
+            print(f"  ERRO: parser mockado inesperado: {mocked}")
+        url = backend.virustotal_url("a" * 64)
+        print(f"  URL de consulta: {url[:58]}…")
+        system_file = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "notepad.exe")
+        refused = backend.virustotal_upload("chave-falsa", system_file)
+        if refused.get("ok") or "sistema" not in str(refused.get("error", "")):
+            failures += 1
+            print(f"  ERRO: arquivo do sistema não foi recusado localmente ({refused})")
+        else:
+            print(f"  arquivo de sistema recusado: {refused['error']}")
+        normalized = backend._normalize_settings({"virustotal_api_key": " abc "})
+        public = API().get_settings()
+        if normalized["virustotal_api_key"] == "abc" and public.get("virustotal_api_key") == "":
+            print("  chave salva localmente e nunca devolvida pela API: ok")
+        else:
+            failures += 1
+            print("  ERRO: tratamento da chave do VirusTotal falhou")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nJogos (Hydra Launcher, somente leitura):")
+    try:
+        hydra = backend.hydra_games()
+        if hydra["found"]:
+            print(f"  banco: {hydra['db_path']}")
+            print(f"  jogos: {len(hydra['games'])}" + (f" | erro: {hydra['error']}" if hydra["error"] else ""))
+            with_exe = [game for game in hydra["games"] if game["executable"]]
+            print(f"  com executável conhecido: {len(with_exe)}")
+            for game in hydra["games"][:3]:
+                print(f"    {game['title'][:40]} ({game['shop']}) capa local: {'sim' if game['cover'] else 'não'}")
+            if hydra["games"] and hydra["games"][0]["cover"]:
+                cover = backend.hydra_cover(hydra["games"][0]["shop"], hydra["games"][0]["object_id"])
+                print(f"  capa embutida: {'sim' if cover['found'] else 'não'}")
+        else:
+            print("  Hydra não encontrado nesta máquina (a página mostra estado vazio).")
+        refused = backend.hydra_play(os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "explorer.exe"))
+        if refused.get("ok"):
+            failures += 1
+            print("  ERRO: processo protegido foi iniciado!")
+        else:
+            print(f"  iniciar processo protegido recusado: {refused['message'][:80]}")
+        print(f"  executável do Hydra: {backend.find_hydra_executable() or 'não encontrado'}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nMelhoria (hardware desta máquina):")
+    try:
+        hardware = backend.hardware_inventory()
+        cpu = hardware["cpu"]
+        print(f"  CPU: {cpu['name'] or '–'} ({cpu['cores']}C/{cpu['threads']}T, {cpu['ghz']} GHz)")
+        for gpu in hardware["gpus"][:2]:
+            print(f"  GPU: {gpu['name']} ({'integrada' if gpu['integrated'] else 'dedicada'})")
+        memory = hardware["memory"]
+        print(
+            f"  RAM: {backend.format_bytes(memory['total'])} · tipo {memory['type'] or '–'} · "
+            f"{len(memory['modules'])} módulo(s)"
+        )
+        print(f"  Placa-mãe: {hardware['board'] or '–'}")
+        system_disk = hardware["system_disk"]
+        print(f"  Disco do sistema: {system_disk['media'] or 'desconhecido'} ({system_disk['health'] or '–'})")
+        analysis = backend.analyze_upgrade(hardware)
+        for issue in analysis["issues"]:
+            print(f"  [{issue['severity']}] {issue['title']}")
+        for recommendation in analysis["recommendations"]:
+            print(
+                f"  REC {recommendation['title']}: R$ {recommendation['price_low']}-"
+                f"{recommendation['price_high']} (estimativa)"
+            )
+        print(f"  Sugestão de PC novo: {'sim' if analysis['new_pc']['needed'] else 'não'}")
+        url = backend.store_search_url("kabum", "SSD NVMe 1TB")
+        if not url.startswith("https://www.kabum.com.br/busca/"):
+            raise RuntimeError(f"URL de busca inesperada: {url}")
+        print(f"  busca KaBuM: {url}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nBenchmark de CPU (1 s):")
+    try:
+        result = backend.cpu_benchmark(1.0)
+        if result["single"] <= 0 or result["multi"] <= 0:
+            raise RuntimeError("score inválido")
+        print(
+            f"  single {result['single']} ops/s | multi {result['multi']} ops/s "
+            f"({result['speedup']}x com {result['workers']} processos)"
+        )
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nStress e temperatura (sem iniciar carga):")
+    try:
+        status = backend.cpu_stress_status()
+        temperature = backend.cpu_temperature()
+        print(
+            f"  stress rodando: {status['running']} | cpu {status['cpu_percent']:.1f}% | "
+            f"ram {status['ram_percent']:.1f}%"
+        )
+        if temperature["available"]:
+            print(f"  temperatura: {temperature['celsius']} °C")
+        else:
+            print(f"  sensor de temperatura indisponível ({temperature['error'][:60]})")
+        print(f"  parada sem teste em andamento: {backend.cpu_stress_stop()['ok']}")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")
@@ -1284,6 +1866,7 @@ def run_selftest() -> int:
 # Entrada
 # ---------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
+    multiprocessing.freeze_support()  # necessário para o benchmark/stress no EXE
     args = list(sys.argv[1:] if argv is None else argv)
     if "--selftest" in args:
         return run_selftest()
@@ -1303,7 +1886,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     api = API()
-    webview.create_window(
+    window = webview.create_window(
         APP_NAME,
         str(index),
         js_api=api,
@@ -1312,6 +1895,7 @@ def main(argv: list[str] | None = None) -> int:
         min_size=(960, 620),
         background_color="#0b0e14",
     )
+    _WINDOW_REF["window"] = window
     try:
         webview.start(debug="--debug" in args)
     except Exception as exc:

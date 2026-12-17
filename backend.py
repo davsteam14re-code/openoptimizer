@@ -13,17 +13,27 @@ As travas de segurança da limpeza de temporários foram preservadas:
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import fnmatch
+import hashlib
 import json
+import multiprocessing
 import os
 import platform
 import re
+import shutil
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
+import threading
 import time
+import urllib.error
+import urllib.request
+import zlib
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -925,6 +935,14 @@ PROTECTED_PROCESS_NAMES = (
 )
 
 
+def _blacklist_reason(name: str | None) -> str | None:
+    lowered = (name or "").lower()
+    for protected in PROTECTED_PROCESS_NAMES:
+        if protected in lowered:
+            return f"'{name}' está na lista negra de proteção"
+    return None
+
+
 def terminate_block_reason(name: str | None, pid: int) -> str | None:
     """Motivo para recusar o encerramento (ou None quando pode encerrar)."""
     try:
@@ -935,11 +953,7 @@ def terminate_block_reason(name: str | None, pid: int) -> str | None:
         return "processo essencial do sistema"
     if pid == os.getpid():
         return "este é o processo do próprio Otimizador"
-    lowered = (name or "").lower()
-    for protected in PROTECTED_PROCESS_NAMES:
-        if protected in lowered:
-            return f"'{name}' está na lista negra de proteção"
-    return None
+    return _blacklist_reason(name)
 
 
 def terminate_process(pid: int) -> dict:
@@ -1023,6 +1037,20 @@ def open_task_manager() -> str:
 def open_uri(uri: str) -> str:
     _shell_open(uri)
     return f"Aberto: {uri}"
+
+
+def launch_program(args: list[str]) -> str:
+    """Abre um programa do Windows (ex.: applet do Painel de Controle)."""
+    if not IS_WINDOWS:
+        raise OSError("Disponível apenas no Windows.")
+    subprocess.Popen(
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=_CREATE_NO_WINDOW,
+    )
+    return "Programa do Windows aberto."
 
 
 # ---------------------------------------------------------------------------
@@ -1112,6 +1140,9 @@ SETTINGS_DEFAULTS = {
     "show_ping": True,
     "density": "confortavel",
     "glass": "leve",
+    "virustotal_api_key": "",
+    "power_backup_guid": "",
+    "hydra_db_path": "",
 }
 ACCENT_OPTIONS = ("vermelho", "azul", "verde", "roxo")
 REFRESH_OPTIONS = (1, 2, 5)
@@ -1145,6 +1176,14 @@ def _normalize_settings(raw: dict | None) -> dict:
         data["density"] = raw["density"]
     if raw.get("glass") in GLASS_OPTIONS:
         data["glass"] = raw["glass"]
+    for text_key, text_limit in (
+        ("virustotal_api_key", 200),
+        ("power_backup_guid", 64),
+        ("hydra_db_path", 500),
+    ):
+        value = raw.get(text_key)
+        if isinstance(value, str):
+            data[text_key] = value.strip()[:text_limit]
     return data
 
 
@@ -1719,6 +1758,7 @@ def defender_status() -> dict:
         "available": False,
         "enabled": None,
         "realtime": None,
+        "controlled_folder_access": None,
         "signature_version": None,
         "signature_age_days": None,
         "last_quick_scan": None,
@@ -1729,7 +1769,9 @@ def defender_status() -> dict:
         return {**empty, "error": "Disponível apenas no Windows."}
     script = (
         "$s = Get-MpComputerStatus -ErrorAction Stop; "
+        "$p = Get-MpPreference -ErrorAction SilentlyContinue; "
         "[pscustomobject]@{ enabled = [bool]$s.AntivirusEnabled; realtime = [bool]$s.RealTimeProtectionEnabled; "
+        "cfa = $(if ($p) { [int]$p.EnableControlledFolderAccess } else { -1 }); "
         "signatureVersion = $s.AntivirusSignatureVersion; signatureAge = $s.AntivirusSignatureAge; "
         "lastQuickScan = $(if ($s.QuickScanEndTime) { $s.QuickScanEndTime.ToString('dd/MM/yyyy HH:mm') } else { '' }); "
         "lastFullScan = $(if ($s.FullScanEndTime) { $s.FullScanEndTime.ToString('dd/MM/yyyy HH:mm') } else { '' }) } | "
@@ -1741,10 +1783,17 @@ def defender_status() -> dict:
         return {**empty, "error": str(exc)[:200]}
     if not isinstance(data, dict):
         return {**empty, "error": "Resposta inesperada do PowerShell."}
+    cfa_raw = data.get("cfa")
+    try:
+        cfa = int(cfa_raw) if cfa_raw is not None else -1
+    except (TypeError, ValueError):
+        cfa = -1
+    cfa_names = {0: "inativo", 1: "ativo", 2: "auditoria"}
     return {
         "available": True,
         "enabled": bool(data.get("enabled")),
         "realtime": bool(data.get("realtime")),
+        "controlled_folder_access": cfa_names.get(cfa, "–"),
         "signature_version": data.get("signatureVersion"),
         "signature_age_days": data.get("signatureAge"),
         "last_quick_scan": data.get("lastQuickScan") or None,
@@ -1754,7 +1803,7 @@ def defender_status() -> dict:
 
 
 def recent_threats(limit: int = 8) -> list[dict]:
-    """Detecções recentes do Defender (nome, severidade e hora)."""
+    """Detecções recentes do Defender (nome, severidade, hora e caminho)."""
     script = (
         "$threats = @{}; "
         "Get-MpThreat -ErrorAction SilentlyContinue | ForEach-Object { $threats[[string]$_.ThreatID] = $_ }; "
@@ -1765,6 +1814,7 @@ def recent_threats(limit: int = 8) -> list[dict]:
         "name = $(if ($threat) { $threat.ThreatName } else { 'Ameaça ' + $_.ThreatID }); "
         "severity = $(if ($threat) { [int]$threat.SeverityID } else { 0 }); "
         "time = $(if ($_.InitialDetectionTime) { $_.InitialDetectionTime.ToString('dd/MM/yyyy HH:mm') } else { '' }); "
+        "files = $(if ($_.Resources) { ($_.Resources -join '; ') } else { '' }); "
         "action = $(if ($_.ActionSuccess) { 'Ação aplicada' } else { 'Ação pendente' }) } }; "
         "ConvertTo-Json -InputObject @($items) -Compress -Depth 4"
     )
@@ -1778,16 +1828,41 @@ def recent_threats(limit: int = 8) -> list[dict]:
             severity_id = int(entry.get("severity") or 0)
         except (TypeError, ValueError):
             severity_id = 0
+        files = str(entry.get("files") or "")
         items.append(
             {
                 "name": str(entry.get("name") or ""),
                 "severity": severity_names.get(severity_id, "Desconhecida"),
                 "severity_id": severity_id,
                 "time": str(entry.get("time") or ""),
+                "files": files[:300],
                 "action": str(entry.get("action") or ""),
             }
         )
     return items
+
+
+def defender_full_scan() -> dict:
+    """Dispara a verificação completa do Defender (demorada; pode exigir admin)."""
+    if not IS_WINDOWS:
+        raise OSError("Disponível apenas no Windows.")
+    result = _run_hidden(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Start-MpScan -ScanType FullScan",
+        ],
+        timeout=3600,
+    )
+    if result.returncode != 0:
+        detail = " ".join(
+            (_decode_output(result.stderr) + " " + _decode_output(result.stdout)).split()
+        )[:200]
+        hint = "" if is_admin() else " Execute o OpenOptimizer como administrador."
+        return {"ok": False, "message": f"Não foi possível concluir a verificação completa.{hint} {detail}".strip()}
+    return {"ok": True, "message": "Verificação completa do Defender concluída."}
 
 
 def _security_center_products() -> list[str]:
@@ -1869,13 +1944,25 @@ def malwarebytes_status() -> dict:
                 break
         except psutil.Error:
             continue
+    service = None
+    try:
+        service = psutil.win_service_get("MBAMService").status()
+    except Exception:
+        service = None
     return {
         "installed": installed,
         "running": running,
         "version": version,
         "registered": bool(registered),
         "exe": _find_malwarebytes_exe(location),
+        "service": service,
     }
+
+
+def open_malwarebytes_scan() -> str:
+    """Abre o Malwarebytes para o usuário iniciar o scan na própria janela."""
+    message = open_malwarebytes()
+    return message + " Use o Scanner na janela do Malwarebytes para verificar o PC."
 
 
 def open_malwarebytes() -> str:
@@ -2674,6 +2761,2149 @@ def free_process_working_set(pid: int) -> dict:
         "message": f"Working set de '{name}' reduzido em {format_bytes(freed)}.",
         "freed_bytes": freed,
     }
+
+
+# ---------------------------------------------------------------------------
+# Verificador heurístico (NÃO substitui um antivírus)
+# ---------------------------------------------------------------------------
+RISK_ORDER = {"alto": 0, "medio": 1, "info": 2}
+
+
+def _signature_statuses(paths: list[str]) -> dict[str, dict]:
+    """Authenticode de vários arquivos em uma única chamada do PowerShell."""
+    unique: list[str] = []
+    for path in paths:
+        text = os.path.expandvars(str(path or "").strip())
+        if text and text not in unique:
+            unique.append(text)
+    unique = unique[:24]
+    if not unique:
+        return {}
+    quoted = ", ".join("'" + path.replace("'", "''") + "'" for path in unique)
+    script = (
+        "$paths = @(" + quoted + "); "
+        "$items = $paths | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { "
+        "$sig = Get-AuthenticodeSignature -LiteralPath $_ -ErrorAction SilentlyContinue; "
+        "[pscustomobject]@{ path = $_; status = $(if ($sig) { [string]$sig.Status } else { 'Desconhecida' }); "
+        "signer = $(if ($sig -and $sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '' }) } }; "
+        "ConvertTo-Json -InputObject @($items) -Compress -Depth 3"
+    )
+    data = _as_list(_powershell_json(script, timeout=90))
+    result: dict[str, dict] = {}
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        path = str(entry.get("path") or "")
+        result[path] = {
+            "status": str(entry.get("status") or ""),
+            "signer": str(entry.get("signer") or ""),
+        }
+    return result
+
+
+def _suspicious_tasks() -> list[dict]:
+    """Tarefas agendadas cujas ações apontam para pastas temporárias."""
+    script = (
+        "$items = @(); Get-ScheduledTask -ErrorAction SilentlyContinue | ForEach-Object { "
+        "$task = $_; $task.Actions | ForEach-Object { "
+        "$exec = [string]$_.Execute; "
+        "if ($exec -and ($exec -like '*\\Temp\\*' -or $exec -like '*\\AppData\\*' -or $exec -like '*\\Downloads\\*')) { "
+        "$items += [pscustomobject]@{ task = $task.TaskName; folder = $task.TaskPath; "
+        "state = [string]$task.State; execute = $exec; arguments = [string]$_.Arguments } } } }; "
+        "ConvertTo-Json -InputObject @($items) -Compress -Depth 3"
+    )
+    data = _as_list(_powershell_json(script, timeout=90))
+    tasks = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        tasks.append(
+            {
+                "task": str(entry.get("task") or ""),
+                "folder": str(entry.get("folder") or ""),
+                "state": str(entry.get("state") or ""),
+                "execute": str(entry.get("execute") or ""),
+                "arguments": str(entry.get("arguments") or ""),
+            }
+        )
+    return tasks
+
+
+def _hosts_findings() -> list[dict]:
+    """Linhas ativas do arquivo hosts além do padrão (localhost)."""
+    path = os.path.join(
+        os.environ.get("SystemRoot") or r"C:\Windows", "System32", "drivers", "etc", "hosts"
+    )
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    active = []
+    for line in text.splitlines():
+        stripped = line.split("#", 1)[0].strip()
+        if not stripped:
+            continue
+        parts = stripped.split()
+        if len(parts) < 2:
+            continue
+        ip, names = parts[0], [name.lower() for name in parts[1:]]
+        if ip in {"127.0.0.1", "::1"} and all(name == "localhost" for name in names):
+            continue
+        active.append(stripped)
+    if not active:
+        return []
+    return [
+        {
+            "risk": "medio",
+            "category": "Arquivo hosts",
+            "title": f"{len(active)} entrada(s) ativa(s) no hosts além do padrão",
+            "detail": "; ".join(active[:5]) + (" …" if len(active) > 5 else "")
+            + " - pode ser um bloqueador de anúncios legítimo ou desvio de domínios por malware.",
+            "path": path,
+            "pid": None,
+        }
+    ]
+
+
+def _suspicious_connections(processes: list[dict]) -> list[dict]:
+    """Conexões ESTABLISHED de processos marcados como suspeitos."""
+    findings: list[dict] = []
+    seen: set[tuple[int, str]] = set()
+    for item in processes[:25]:
+        pid = item.get("pid")
+        try:
+            proc = psutil.Process(int(pid))
+            connections = proc.net_connections(kind="inet")
+        except (psutil.Error, OSError, TypeError, ValueError):
+            continue
+        for connection in connections:
+            if connection.status != psutil.CONN_ESTABLISHED or not connection.raddr:
+                continue
+            remote = f"{connection.raddr.ip}:{connection.raddr.port}"
+            key = (int(pid), remote)
+            if key in seen:
+                continue
+            seen.add(key)
+            findings.append(
+                {
+                    "risk": "medio",
+                    "category": "Conexão de rede",
+                    "title": f"{item.get('name')} (PID {pid}) conectado a {remote}",
+                    "detail": f"Processo rodando de pasta de usuário/temporária com conexão estabelecida para {remote}.",
+                    "path": item.get("path") or "",
+                    "pid": int(pid),
+                }
+            )
+    return findings
+
+
+def _service_executable(path_name: str) -> str:
+    """Extrai o executável de um PathName de serviço (com ou sem aspas)."""
+    text = str(path_name or "").strip()
+    if not text:
+        return ""
+    if text.startswith('"'):
+        end = text.find('"', 1)
+        if end > 1:
+            return text[1:end]
+    match = re.match(r"^(.+?\.(?:exe|sys|dll|com))(\s|$)", text, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    return text.split(" ")[0]
+
+
+def _service_findings() -> list[dict]:
+    """Serviços cujo binário fica fora dos diretórios usuais."""
+    script = (
+        "$items = Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.PathName } | ForEach-Object { "
+        "[pscustomobject]@{ name = $_.Name; display = $_.DisplayName; state = $_.State; "
+        "start = $_.StartMode; path = [string]$_.PathName } }; "
+        "ConvertTo-Json -InputObject @($items) -Compress -Depth 3"
+    )
+    data = _as_list(_powershell_json(script, timeout=90))
+    allowed = []
+    for value in (
+        os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32"),
+        os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "SysWOW64"),
+        os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "WinSxS"),
+        os.environ.get("SystemRoot"),
+        os.environ.get("ProgramFiles"),
+        os.environ.get("ProgramFiles(x86)"),
+        os.environ.get("ProgramData"),
+    ):
+        if value:
+            allowed.append(os.path.normcase(os.path.realpath(value)))
+    findings: list[dict] = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        raw_path = _service_executable(str(entry.get("path") or ""))
+        if not raw_path:
+            continue
+        expanded = os.path.expandvars(raw_path)
+        real = os.path.normcase(os.path.realpath(expanded))
+        if any(_path_inside(root, real) for root in allowed):
+            continue
+        risky = any(_path_inside(root, real) for root in (_temp_roots() + _appdata_roots()))
+        findings.append(
+            {
+                "risk": "alto" if risky else "medio",
+                "category": "Serviço",
+                "title": f"Serviço '{entry.get('name')}' roda fora dos diretórios usuais",
+                "detail": f"{entry.get('display') or entry.get('name')} ({entry.get('state')}, início {entry.get('start')}) → {expanded}",
+                "path": expanded,
+                "pid": None,
+            }
+        )
+    return findings
+
+
+def heuristic_scan() -> dict:
+    """Sinais heurísticos de risco - NÃO é um veredito de vírus.
+
+    Verifica assinaturas digitais, tarefas agendadas, arquivo hosts,
+    conexões de processos suspeitos e serviços fora dos diretórios usuais.
+    """
+    findings: list[dict] = []
+    errors: list[str] = []
+
+    try:
+        entries = startup_entries()
+    except Exception as exc:
+        entries = []
+        errors.append(f"inicialização: {exc}")
+    signature_targets = []
+    for entry in entries:
+        exe = _extract_executable(entry.get("command", ""))
+        if exe and os.path.isfile(os.path.expandvars(exe)):
+            signature_targets.append(os.path.expandvars(exe))
+
+    try:
+        suspicious_processes = _suspicious_processes()
+    except Exception as exc:
+        suspicious_processes = []
+        errors.append(f"processos: {exc}")
+    for proc in suspicious_processes:
+        if proc.get("path") and os.path.isfile(proc["path"]):
+            signature_targets.append(proc["path"])
+
+    try:
+        statuses = _signature_statuses(signature_targets)
+        for path in sorted(statuses):
+            status = statuses[path]
+            if status["status"].lower() == "valid":
+                continue
+            risky = is_suspicious_executable(path)
+            detail = f"Assinatura: {status['status'] or 'desconhecida'}."
+            if status["signer"]:
+                detail += f" Assinado por: {status['signer'][:80]}."
+            detail += " Executáveis não assinados em inicialização/processos de usuário merecem atenção."
+            findings.append(
+                {
+                    "risk": "alto" if risky else "medio",
+                    "category": "Assinatura digital",
+                    "title": f"Executável sem assinatura válida: {os.path.basename(path)}",
+                    "detail": detail,
+                    "path": path,
+                    "pid": None,
+                }
+            )
+    except Exception as exc:
+        errors.append(f"assinaturas: {exc}")
+
+    try:
+        for task in _suspicious_tasks():
+            execute = task["execute"].lower()
+            findings.append(
+                {
+                    "risk": "alto" if "temp" in execute else "medio",
+                    "category": "Tarefa agendada",
+                    "title": f"Tarefa '{task['task']}' aponta para pasta incomum",
+                    "detail": f"{task['folder']}{task['task']} ({task['state']}) executa {task['execute']} {task['arguments'][:120]}".strip(),
+                    "path": task["execute"],
+                    "pid": None,
+                }
+            )
+    except Exception as exc:
+        errors.append(f"tarefas: {exc}")
+
+    try:
+        findings.extend(_hosts_findings())
+    except Exception as exc:
+        errors.append(f"hosts: {exc}")
+
+    try:
+        findings.extend(_suspicious_connections(suspicious_processes))
+    except Exception as exc:
+        errors.append(f"conexões: {exc}")
+
+    try:
+        findings.extend(_service_findings())
+    except Exception as exc:
+        errors.append(f"serviços: {exc}")
+
+    findings.sort(key=lambda item: (RISK_ORDER.get(item["risk"], 3), item["category"]))
+    counts = {risk: sum(1 for item in findings if item["risk"] == risk) for risk in ("alto", "medio", "info")}
+    return {
+        "findings": findings[:120],
+        "counts": counts,
+        "errors": errors,
+        "scanned_at": datetime.now().isoformat(timespec="seconds"),
+        "note": "Heurística: sinais indicam atenção, não confirmam malware.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Quarentena reversível de entradas Run (mover com backup, nunca apagar)
+# ---------------------------------------------------------------------------
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+QUARANTINE_BACKUP_KEY = RUN_KEY + "-Backup-OpenOptimizer"
+
+
+def quarantine_record_path() -> Path:
+    return settings_path().parent / "quarantine.json"
+
+
+def _load_quarantine_records(path: Path) -> list[dict]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _save_quarantine_records(records: list[dict], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _hive_for(origin: str):
+    winreg = _winreg()
+    origin = str(origin or "").upper()
+    if origin == "HKCU":
+        return winreg.HKEY_CURRENT_USER
+    if origin == "HKLM":
+        return winreg.HKEY_LOCAL_MACHINE
+    raise ValueError(f"Origem desconhecida: {origin}")
+
+
+def quarantine_startup_entry(
+    origin: str,
+    name: str,
+    source_subkey: str | None = None,
+    backup_subkey: str | None = None,
+    record_path: Path | None = None,
+) -> dict:
+    """Move uma entrada Run para a chave de backup (reversível).
+
+    Os parâmetros de subchave existem para o autoteste usar uma chave de teste.
+    """
+    winreg = _winreg()
+    hive = _hive_for(origin)
+    source = source_subkey or RUN_KEY
+    backup = backup_subkey or QUARANTINE_BACKUP_KEY
+    records_path = record_path or quarantine_record_path()
+    name = str(name or "")
+    try:
+        with winreg.OpenKey(hive, source, 0, winreg.KEY_READ) as key:
+            command, kind = winreg.QueryValueEx(key, name)
+    except FileNotFoundError:
+        return {"ok": False, "message": f"A entrada '{name}' não existe mais."}
+    except OSError as exc:
+        return {"ok": False, "message": f"Não foi possível ler a entrada: {exc}"}
+    try:
+        with winreg.CreateKeyEx(hive, backup, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, name, 0, kind, command)
+    except OSError as exc:
+        hint = "" if is_admin() else " (pode exigir administrador)"
+        return {"ok": False, "message": f"Não foi possível criar o backup{hint}: {exc}"}
+    try:
+        with winreg.OpenKey(hive, source, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, name)
+    except OSError as exc:
+        try:
+            with winreg.OpenKey(hive, backup, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.DeleteValue(key, name)
+        except OSError:
+            pass
+        return {"ok": False, "message": f"Não foi possível remover a entrada original: {exc}"}
+    records = _load_quarantine_records(records_path)
+    records.append(
+        {
+            "origin": str(origin).upper(),
+            "name": name,
+            "command": str(command),
+            "quarantined_at": datetime.now().isoformat(timespec="seconds"),
+        }
+    )
+    _save_quarantine_records(records, records_path)
+    return {"ok": True, "message": f"Entrada '{name}' desativada com backup reversível."}
+
+
+def restore_startup_entry(
+    origin: str,
+    name: str,
+    source_subkey: str | None = None,
+    backup_subkey: str | None = None,
+    record_path: Path | None = None,
+) -> dict:
+    """Restaura uma entrada da quarentena (sem sobrescrever valor existente)."""
+    winreg = _winreg()
+    hive = _hive_for(origin)
+    source = source_subkey or RUN_KEY
+    backup = backup_subkey or QUARANTINE_BACKUP_KEY
+    records_path = record_path or quarantine_record_path()
+    name = str(name or "")
+    try:
+        with winreg.OpenKey(hive, backup, 0, winreg.KEY_READ) as key:
+            command, kind = winreg.QueryValueEx(key, name)
+    except FileNotFoundError:
+        return {"ok": False, "message": f"Não há backup para '{name}'."}
+    except OSError as exc:
+        return {"ok": False, "message": f"Não foi possível ler o backup: {exc}"}
+    try:
+        with winreg.OpenKey(hive, source, 0, winreg.KEY_READ) as key:
+            winreg.QueryValueEx(key, name)
+        return {
+            "ok": False,
+            "message": f"Já existe uma entrada '{name}' na inicialização; nada foi sobrescrito.",
+        }
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        return {"ok": False, "message": f"Não foi possível verificar a inicialização: {exc}"}
+    try:
+        with winreg.CreateKeyEx(hive, source, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, name, 0, kind, command)
+    except OSError as exc:
+        hint = "" if is_admin() else " (pode exigir administrador)"
+        return {"ok": False, "message": f"Não foi possível restaurar{hint}: {exc}"}
+    try:
+        with winreg.OpenKey(hive, backup, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, name)
+    except OSError:
+        pass
+    records = [
+        record
+        for record in _load_quarantine_records(records_path)
+        if not (str(record.get("origin", "")).upper() == str(origin).upper() and record.get("name") == name)
+    ]
+    _save_quarantine_records(records, records_path)
+    return {"ok": True, "message": f"Entrada '{name}' restaurada na inicialização."}
+
+
+def quarantined_entries() -> list[dict]:
+    """Entradas Run atualmente na quarentena (com data do registro em JSON)."""
+    winreg = _winreg()
+    records = {
+        (str(record.get("origin", "")).upper(), str(record.get("name"))): record
+        for record in _load_quarantine_records(quarantine_record_path())
+    }
+    items: list[dict] = []
+    for origin, hive in (
+        ("HKCU", winreg.HKEY_CURRENT_USER),
+        ("HKLM", winreg.HKEY_LOCAL_MACHINE),
+    ):
+        try:
+            with winreg.OpenKey(hive, QUARANTINE_BACKUP_KEY, 0, winreg.KEY_READ) as key:
+                index = 0
+                while True:
+                    try:
+                        name, value, _kind = winreg.EnumValue(key, index)
+                    except OSError:
+                        break
+                    index += 1
+                    record = records.get((origin, str(name)), {})
+                    items.append(
+                        {
+                            "origin": origin,
+                            "name": str(name),
+                            "command": str(value),
+                            "quarantined_at": str(record.get("quarantined_at") or ""),
+                        }
+                    )
+        except OSError:
+            continue
+    items.sort(key=lambda item: item["name"].lower())
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Blindagem do sistema (somente leitura)
+# ---------------------------------------------------------------------------
+def shield_diagnostics(updates: list[dict] | None = None) -> dict:
+    """Firewall, UAC, BitLocker, atualizações atrasadas e políticas do Defender."""
+    items: list[dict] = []
+    try:
+        winreg = _winreg()
+    except OSError:
+        winreg = None
+
+    # Firewall por perfil
+    firewall_value = "Não foi possível ler"
+    firewall_status = "indisponivel"
+    firewall_hint = "Abra o Firewall do Windows para verificar."
+    if winreg is not None:
+        profiles = [("Domínio", "DomainProfile"), ("Particular", "StandardProfile"), ("Público", "PublicProfile")]
+        values: dict[str, int | None] = {}
+        for label, subkey in profiles:
+            try:
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    rf"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\{subkey}",
+                    0,
+                    winreg.KEY_READ,
+                ) as key:
+                    values[label] = int(winreg.QueryValueEx(key, "EnableFirewall")[0])
+            except (OSError, TypeError, ValueError):
+                values[label] = None
+        known = {label: value for label, value in values.items() if value is not None}
+        if known:
+            firewall_value = " · ".join(
+                f"{label}: {'ativo' if value else 'desligado'}" for label, value in known.items()
+            )
+            off = [label for label, value in known.items() if value == 0]
+            firewall_status = "aviso" if off else "ok"
+            firewall_hint = (
+                "Ligue o firewall em todos os perfis." if off else "Firewall ativo em todos os perfis."
+            )
+    items.append(
+        {
+            "key": "firewall",
+            "label": "Firewall",
+            "status": firewall_status,
+            "value": firewall_value,
+            "hint": firewall_hint,
+            "fix": "firewall",
+        }
+    )
+
+    # Defender desligado por política
+    policy_disabled = False
+    policy_known = False
+    if winreg is not None:
+        checks = (
+            (r"SOFTWARE\Policies\Microsoft\Windows Defender", "DisableAntiSpyware"),
+            (
+                r"SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection",
+                "DisableRealtimeMonitoring",
+            ),
+        )
+        for subkey, value_name in checks:
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, subkey, 0, winreg.KEY_READ) as key:
+                    data, _ = winreg.QueryValueEx(key, value_name)
+                policy_known = True
+                if int(data) == 1:
+                    policy_disabled = True
+            except (OSError, TypeError, ValueError):
+                continue
+    items.append(
+        {
+            "key": "defender-policy",
+            "label": "Política do Defender",
+            "status": "aviso" if policy_disabled else ("ok" if policy_known else "ok"),
+            "value": "Desativado por política" if policy_disabled else "Sem política de desativação",
+            "hint": (
+                "Uma política do Windows desligou o Defender; revise em Segurança do Windows."
+                if policy_disabled
+                else "Nenhuma política impedindo o Defender."
+            ),
+            "fix": "security",
+        }
+    )
+
+    # UAC
+    uac_status = "indisponivel"
+    uac_value = "Não foi possível ler"
+    uac_hint = "Abra as configurações de UAC."
+    if winreg is not None:
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System",
+                0,
+                winreg.KEY_READ,
+            ) as key:
+                enable_lua, _ = winreg.QueryValueEx(key, "EnableLUA")
+                try:
+                    consent, _ = winreg.QueryValueEx(key, "ConsentPromptBehaviorAdmin")
+                except OSError:
+                    consent = None
+            if int(enable_lua):
+                uac_status = "ok"
+                uac_value = f"Ativo (nível de aviso: {consent if consent is not None else '–'})"
+                uac_hint = "UAC ativo."
+            else:
+                uac_status = "aviso"
+                uac_value = "Desligado"
+                uac_hint = "Reative o UAC para pedir confirmação de mudanças do sistema."
+        except (OSError, TypeError, ValueError):
+            pass
+    items.append(
+        {"key": "uac", "label": "UAC", "status": uac_status, "value": uac_value, "hint": uac_hint, "fix": "uac"}
+    )
+
+    # BitLocker
+    try:
+        data = _powershell_json(
+            "$v = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop; "
+            "[pscustomobject]@{ status = [string]$v.ProtectionStatus; percent = [int]$v.EncryptionPercentage } | "
+            "ConvertTo-Json -Compress",
+            timeout=30,
+        ) or {}
+        status_text = str(data.get("status") or "")
+        percent = data.get("percent")
+        if status_text.lower() == "on":
+            items.append(
+                {
+                    "key": "bitlocker",
+                    "label": "BitLocker",
+                    "status": "ok",
+                    "value": f"Criptografado ({percent}%)",
+                    "hint": "Disco do sistema protegido.",
+                    "fix": "bitlocker",
+                }
+            )
+        else:
+            items.append(
+                {
+                    "key": "bitlocker",
+                    "label": "BitLocker",
+                    "status": "aviso",
+                    "value": f"Desligado ({status_text or 'desconhecido'})",
+                    "hint": "Ative se o notebook sai de casa.",
+                    "fix": "bitlocker",
+                }
+            )
+    except Exception:
+        items.append(
+            {
+                "key": "bitlocker",
+                "label": "BitLocker",
+                "status": "indisponivel",
+                "value": "Requer administrador",
+                "hint": "Abra as configurações para ver o estado real.",
+                "fix": "bitlocker",
+            }
+        )
+
+    # Atualizações atrasadas
+    try:
+        entries = updates if updates is not None else recent_updates(1)
+        if entries:
+            installed = str(entries[0].get("installed") or "")
+            parsed = datetime.strptime(installed, "%d/%m/%Y")
+            days = (datetime.now() - parsed).days
+            items.append(
+                {
+                    "key": "updates",
+                    "label": "Atualizações",
+                    "status": "aviso" if days > 45 else "ok",
+                    "value": f"Última em {installed} ({days} dia(s))",
+                    "hint": "Atualize o Windows." if days > 45 else "Atualizações recentes.",
+                    "fix": "updates",
+                }
+            )
+        else:
+            items.append(
+                {
+                    "key": "updates",
+                    "label": "Atualizações",
+                    "status": "indisponivel",
+                    "value": "Sem histórico",
+                    "hint": "Abra o Windows Update.",
+                    "fix": "updates",
+                }
+            )
+    except Exception:
+        items.append(
+            {
+                "key": "updates",
+                "label": "Atualizações",
+                "status": "indisponivel",
+                "value": "Não foi possível verificar",
+                "hint": "Abra o Windows Update.",
+                "fix": "updates",
+            }
+        )
+
+    return {"items": items, "error": None}
+
+
+# ---------------------------------------------------------------------------
+# VirusTotal (consulta por hash; envio só com confirmação e chave opcional)
+# ---------------------------------------------------------------------------
+_VT_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+_VT_UPLOAD_TIMES: deque = deque()
+VT_UPLOAD_LIMIT = 4  # requisições por minuto na API pública
+VT_MAX_UPLOAD_BYTES = 32 * MB
+
+
+def sha256_file(path: str) -> str:
+    """SHA-256 em streaming (o arquivo nunca é carregado inteiro na memória)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(MB), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def virustotal_url(sha256: str) -> str:
+    sha256 = str(sha256 or "").strip().lower()
+    if not _VT_HASH_RE.match(sha256):
+        raise ValueError("Hash SHA-256 inválido.")
+    return f"https://www.virustotal.com/gui/file/{sha256}"
+
+
+def open_virustotal(sha256: str) -> str:
+    _shell_open(virustotal_url(sha256))
+    return "VirusTotal aberto no navegador."
+
+
+def open_virustotal_upload() -> str:
+    _shell_open("https://www.virustotal.com/gui/home/upload")
+    return "Página de envio do VirusTotal aberta no navegador."
+
+
+_CLIPBOARD_CONFIGURED = False
+
+
+def copy_to_clipboard(text: str) -> str:
+    """Copia um texto para a área de transferência (CF_UNICODETEXT)."""
+    if not IS_WINDOWS:
+        raise OSError("A área de transferência só está disponível no Windows.")
+    global _CLIPBOARD_CONFIGURED
+    user32 = _user32()
+    kernel32 = _kernel32()
+    if not _CLIPBOARD_CONFIGURED:
+        kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.restype = ctypes.c_int
+        kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalFree.restype = ctypes.c_void_p
+        user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+        user32.OpenClipboard.restype = ctypes.c_int
+        user32.EmptyClipboard.restype = ctypes.c_int
+        user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        user32.SetClipboardData.restype = ctypes.c_void_p
+        user32.CloseClipboard.restype = ctypes.c_int
+        _CLIPBOARD_CONFIGURED = True
+    payload = (str(text) + "\x00").encode("utf-16-le")
+    handle = kernel32.GlobalAlloc(0x0002, len(payload))  # GMEM_MOVEABLE
+    if not handle:
+        raise OSError("Falha ao alocar memória para a área de transferência.")
+    pointer = kernel32.GlobalLock(handle)
+    if not pointer:
+        kernel32.GlobalFree(handle)
+        raise OSError("Falha ao travar a memória da área de transferência.")
+    ctypes.memmove(pointer, payload, len(payload))
+    kernel32.GlobalUnlock(handle)
+    if not user32.OpenClipboard(None):
+        kernel32.GlobalFree(handle)
+        raise OSError("Não foi possível abrir a área de transferência.")
+    try:
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(13, handle):  # CF_UNICODETEXT
+            kernel32.GlobalFree(handle)
+            raise OSError("Não foi possível copiar para a área de transferência.")
+        handle = None  # a partir daqui o sistema é dono do bloco
+    finally:
+        user32.CloseClipboard()
+        if handle:
+            kernel32.GlobalFree(handle)
+    return "Copiado para a área de transferência."
+
+
+def _http_json(
+    request: urllib.request.Request, timeout: float = 10.0
+) -> tuple[int, object, str | None]:
+    """Executa uma requisição HTTP curta devolvendo (status, json, erro amigável)."""
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read()
+            return response.status, json.loads(body.decode("utf-8", "replace") or "{}"), None
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            payload = json.loads(exc.read().decode("utf-8", "replace") or "{}")
+            detail = str((payload.get("error") or {}).get("message") or "")
+        except Exception:
+            detail = ""
+        return exc.code, None, detail or f"HTTP {exc.code}"
+    except urllib.error.URLError as exc:
+        return 0, None, f"Sem conexão ({exc.reason})"
+    except (TimeoutError, OSError) as exc:
+        return 0, None, f"Falha de rede: {exc}"
+
+
+def _parse_virustotal_file_response(data: dict) -> dict:
+    """Extrai X/Y detecções e nomes dos mecanismos (função pura, testável)."""
+    attributes = ((data or {}).get("data") or {}).get("attributes") or {}
+    stats = attributes.get("last_analysis_stats") or {}
+    results = attributes.get("last_analysis_results") or {}
+    detected = int(stats.get("malicious") or 0) + int(stats.get("suspicious") or 0)
+    total = detected + int(stats.get("undetected") or 0) + int(stats.get("harmless") or 0)
+    engines = []
+    for engine, info in results.items():
+        if not isinstance(info, dict):
+            continue
+        if info.get("category") in ("malicious", "suspicious"):
+            engines.append(
+                {"engine": str(engine), "result": str(info.get("result") or "malware")}
+            )
+    engines.sort(key=lambda item: item["engine"].lower())
+    threat = ""
+    classification = attributes.get("popular_threat_classification") or {}
+    if isinstance(classification, dict):
+        threat = str(classification.get("suggested_threat_label") or "")
+    return {
+        "detected": detected,
+        "total": total,
+        "engines": engines[:10],
+        "threat": threat,
+        "file_type": str(attributes.get("type_description") or ""),
+    }
+
+
+def virustotal_query(api_key: str, sha256: str) -> dict:
+    """GET /files/<hash> na API v3 - somente consulta, nunca envia nada."""
+    api_key = str(api_key or "").strip()
+    sha256 = str(sha256 or "").strip().lower()
+    if not api_key:
+        return {"ok": False, "error": "Chave de API não configurada."}
+    if not _VT_HASH_RE.match(sha256):
+        return {"ok": False, "error": "Hash SHA-256 inválido."}
+    request = urllib.request.Request(
+        f"https://www.virustotal.com/api/v3/files/{sha256}",
+        headers={"x-apikey": api_key, "Accept": "application/json"},
+    )
+    status, data, detail = _http_json(request)
+    if status == 200 and isinstance(data, dict):
+        return {"ok": True, "known": True, **(_parse_virustotal_file_response(data)), "error": None}
+    if status == 404:
+        return {
+            "ok": True,
+            "known": False,
+            "detected": 0,
+            "total": 0,
+            "engines": [],
+            "threat": "",
+            "error": None,
+            "message": "O VirusTotal ainda não conhece este arquivo.",
+        }
+    if status == 401:
+        return {"ok": False, "error": "Chave de API inválida (401)."}
+    if status == 429:
+        return {"ok": False, "error": "Limite de consultas do VirusTotal atingido (429). Tente em alguns minutos."}
+    return {"ok": False, "error": detail or f"HTTP {status}"}
+
+
+def _multipart_file_body(path: Path) -> tuple[bytes, str]:
+    boundary = "----OpenOptimizer" + os.urandom(8).hex()
+    safe_name = path.name.replace('"', "_")
+    head = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode("utf-8")
+    tail = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    return head + path.read_bytes() + tail, boundary
+
+
+def virustotal_upload(api_key: str, path: str) -> dict:
+    """Envia um arquivo do usuário ao VirusTotal (nunca arquivos do sistema)."""
+    file_path = Path(str(path or ""))
+    if not file_path.is_file():
+        return {"ok": False, "error": "Arquivo não encontrado."}
+    real = os.path.normcase(os.path.realpath(file_path))
+    windows_root = os.path.normcase(os.path.realpath(os.environ.get("SystemRoot") or r"C:\Windows"))
+    if _path_inside(windows_root, real):
+        return {"ok": False, "error": "Arquivos do sistema nunca são enviados ao VirusTotal."}
+    try:
+        size = file_path.stat().st_size
+    except OSError as exc:
+        return {"ok": False, "error": f"Não foi possível ler o arquivo: {exc}"}
+    if size <= 0:
+        return {"ok": False, "error": "Arquivo vazio."}
+    if size > VT_MAX_UPLOAD_BYTES:
+        return {
+            "ok": False,
+            "error": f"Arquivo maior que {format_bytes(VT_MAX_UPLOAD_BYTES)} (limite da API pública).",
+        }
+    api_key = str(api_key or "").strip()
+    if not api_key:
+        return {"ok": False, "error": "Chave de API não configurada."}
+
+    now = time.monotonic()
+    while _VT_UPLOAD_TIMES and now - _VT_UPLOAD_TIMES[0] > 60:
+        _VT_UPLOAD_TIMES.popleft()
+    if len(_VT_UPLOAD_TIMES) >= VT_UPLOAD_LIMIT:
+        return {
+            "ok": False,
+            "error": "Limite local de 4 envios por minuto (API pública). Aguarde um pouco.",
+        }
+    _VT_UPLOAD_TIMES.append(now)
+
+    body, boundary = _multipart_file_body(file_path)
+    request = urllib.request.Request(
+        "https://www.virustotal.com/api/v3/files",
+        data=body,
+        method="POST",
+        headers={
+            "x-apikey": api_key,
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+        },
+    )
+    status, data, detail = _http_json(request, timeout=10)
+    if status in (200, 201):
+        analysis = ((data or {}).get("data") or {}).get("id") if isinstance(data, dict) else None
+        return {"ok": True, "message": "Arquivo enviado ao VirusTotal.", "analysis_id": analysis}
+    if status == 401:
+        return {"ok": False, "error": "Chave de API inválida (401)."}
+    if status == 429:
+        return {"ok": False, "error": "Limite do VirusTotal atingido (429). Tente novamente em alguns minutos."}
+    if status == 413:
+        return {"ok": False, "error": "Arquivo grande demais para o VirusTotal (413)."}
+    return {"ok": False, "error": detail or f"HTTP {status}"}
+
+
+# ---------------------------------------------------------------------------
+# Hydra Launcher: leitura somente leitura do banco LevelDB
+# ---------------------------------------------------------------------------
+_LEVELDB_MAGIC = 0xDB4775248B80FB57
+_SNAPPY_LIMIT = 64 * MB
+HYDRA_GAMES_PREFIX = b"!games!"
+
+
+def _read_varint(data: bytes, index: int) -> tuple[int, int]:
+    result = 0
+    shift = 0
+    while True:
+        if index >= len(data) or shift > 63:
+            raise ValueError("varint inválido")
+        byte = data[index]
+        index += 1
+        result |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return result, index
+        shift += 7
+
+
+def _snappy_decompress(data: bytes) -> bytes:
+    """Descompressor Snappy mínimo (formato usado pelo LevelDB)."""
+    index = 0
+    length, index = _read_varint(data, index)
+    if length > _SNAPPY_LIMIT:
+        raise ValueError("snappy: tamanho exagerado")
+    out = bytearray()
+    while index < len(data):
+        tag = data[index]
+        index += 1
+        kind = tag & 0x03
+        if kind == 0:  # literal
+            size = tag >> 2
+            if size < 60:
+                size += 1
+            else:
+                extra = size - 59
+                size = int.from_bytes(data[index:index + extra], "little") + 1
+                index += extra
+            out += data[index:index + size]
+            index += size
+        else:
+            if kind == 1:
+                copy_length = ((tag >> 2) & 0x07) + 4
+                offset = ((tag >> 5) << 8) | data[index]
+                index += 1
+            elif kind == 2:
+                copy_length = (tag >> 2) + 1
+                offset = int.from_bytes(data[index:index + 2], "little")
+                index += 2
+            else:
+                copy_length = (tag >> 2) + 1
+                offset = int.from_bytes(data[index:index + 4], "little")
+                index += 4
+            if offset <= 0 or offset > len(out):
+                raise ValueError("snappy: deslocamento inválido")
+            start = len(out) - offset
+            for step in range(copy_length):  # cópia byte a byte (pode sobrepor)
+                out.append(out[start + step])
+    if len(out) != length:
+        raise ValueError("snappy: tamanho não confere")
+    return bytes(out)
+
+
+def _leveldb_handle(data: bytes, index: int) -> tuple[int, int, int]:
+    offset, index = _read_varint(data, index)
+    size, index = _read_varint(data, index)
+    return offset, size, index
+
+
+def _leveldb_block(data: bytes, offset: int, size: int) -> bytes:
+    if offset < 0 or size < 0 or offset + size + 5 > len(data):
+        raise ValueError("bloco fora do arquivo")
+    raw = data[offset:offset + size]
+    compression = data[offset + size]
+    if compression == 0:
+        return raw
+    if compression == 1:
+        return _snappy_decompress(raw)
+    raise ValueError(f"compressão desconhecida: {compression}")
+
+
+def _leveldb_block_entries(block: bytes):
+    if len(block) < 4:
+        return
+    restart_count = int.from_bytes(block[-4:], "little")
+    end = len(block) - 4 - restart_count * 4
+    if end < 0:
+        return
+    index = 0
+    key = b""
+    while index < end:
+        shared, index = _read_varint(block, index)
+        non_shared, index = _read_varint(block, index)
+        value_length, index = _read_varint(block, index)
+        key = key[:shared] + block[index:index + non_shared]
+        index += non_shared
+        value = block[index:index + value_length]
+        index += value_length
+        yield key, value
+
+
+def _leveldb_sst_records(data: bytes):
+    """Percorre um arquivo .ldb/.sst e devolve (chave, tipo, sequência, valor)."""
+    if len(data) < 48:
+        return
+    footer = data[-48:]
+    if int.from_bytes(footer[-8:], "little") != _LEVELDB_MAGIC:
+        return
+    position = 0
+    _meta_offset, _meta_size, position = _leveldb_handle(footer, position)
+    index_offset, index_size, position = _leveldb_handle(footer, position)
+    index_block = _leveldb_block(data, index_offset, index_size)
+    for _key, handle in _leveldb_block_entries(index_block):
+        offset, size, _ = _leveldb_handle(handle, 0)
+        block = _leveldb_block(data, offset, size)
+        for internal_key, value in _leveldb_block_entries(block):
+            if len(internal_key) < 8:
+                continue
+            trailer = int.from_bytes(internal_key[-8:], "little")
+            yield internal_key[:-8], trailer & 0xFF, trailer >> 8, value
+
+
+def _leveldb_log_records(data: bytes):
+    block_size = 32768
+    position = 0
+    pending = b""
+    while position + 7 <= len(data):
+        block_offset = position % block_size
+        if block_size - block_offset < 7:
+            position += block_size - block_offset
+            continue
+        length = int.from_bytes(data[position + 4:position + 6], "little")
+        kind = data[position + 6]
+        payload = data[position + 7:position + 7 + length]
+        position += 7 + length
+        if kind == 0 or not payload:
+            continue
+        if kind == 1:
+            yield payload
+        elif kind == 2:
+            pending = payload
+        elif kind == 3:
+            pending += payload
+        elif kind == 4:
+            pending += payload
+            yield pending
+            pending = b""
+
+
+def _leveldb_batch_entries(batch: bytes):
+    if len(batch) < 12:
+        return
+    sequence = int.from_bytes(batch[:8], "little")
+    count = int.from_bytes(batch[8:12], "little")
+    index = 12
+    for item in range(count):
+        if index >= len(batch):
+            break
+        kind = batch[index]
+        index += 1
+        key_length, index = _read_varint(batch, index)
+        key = batch[index:index + key_length]
+        index += key_length
+        value = b""
+        if kind == 1:
+            value_length, index = _read_varint(batch, index)
+            value = batch[index:index + value_length]
+            index += value_length
+        yield key, kind, sequence + item, value
+
+
+def _leveldb_read(path: str) -> dict[bytes, bytes]:
+    """Lê um LevelDB inteiro (sem abrir o banco original) e devolve chave→valor."""
+    latest: dict[bytes, tuple[int, int, bytes]] = {}
+    folder = Path(path)
+    for file in sorted(folder.glob("*.ldb")) + sorted(folder.glob("*.sst")):
+        try:
+            data = file.read_bytes()
+        except OSError:
+            continue
+        try:
+            for key, kind, sequence, value in _leveldb_sst_records(data):
+                current = latest.get(key)
+                if current is None or sequence > current[0]:
+                    latest[key] = (sequence, kind, value)
+        except (ValueError, IndexError):
+            continue
+    for file in sorted(folder.glob("*.log")):
+        try:
+            data = file.read_bytes()
+        except OSError:
+            continue
+        try:
+            for batch in _leveldb_log_records(data):
+                for key, kind, sequence, value in _leveldb_batch_entries(batch):
+                    current = latest.get(key)
+                    if current is None or sequence > current[0]:
+                        latest[key] = (sequence, kind, value)
+        except (ValueError, IndexError):
+            continue
+    return {key: value for key, (_sequence, kind, value) in latest.items() if kind == 1}
+
+
+def hydra_user_data_dirs() -> list[str]:
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return []
+    return [
+        os.path.join(appdata, "hydralauncher-native"),
+        os.path.join(appdata, "hydralauncher"),
+    ]
+
+
+def hydra_assets_dir() -> str:
+    appdata = os.environ.get("APPDATA") or ""
+    return os.path.join(appdata, "hydralauncher-native", "Assets")
+
+
+def hydra_db_dir(custom: str | None = None) -> str | None:
+    """Pasta do banco do Hydra (personalizada ou a padrão encontrada)."""
+    if custom:
+        path = os.path.abspath(str(custom))
+        candidate = os.path.join(path, "hydra-db")
+        if os.path.isdir(candidate):
+            return candidate
+        if os.path.isfile(os.path.join(path, "CURRENT")):
+            return path
+        return None
+    for folder in hydra_user_data_dirs():
+        candidate = os.path.join(folder, "hydra-db")
+        if os.path.isdir(candidate):
+            return candidate
+    return None
+
+
+def hydra_games(custom: str | None = None) -> dict:
+    """Jogos da biblioteca do Hydra, lidos em cópia temporária (somente leitura)."""
+    db_dir = hydra_db_dir(custom)
+    if not db_dir:
+        return {"found": False, "games": [], "db_path": None, "error": None}
+    games: list[dict] = []
+    error = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="openoptimizer-hydra-") as temp:
+            copy = os.path.join(temp, "hydra-db")
+            shutil.copytree(db_dir, copy, ignore=shutil.ignore_patterns("LOCK"))
+            raw = _leveldb_read(copy)
+        assets = hydra_assets_dir()
+        for key, value in raw.items():
+            if not key.startswith(HYDRA_GAMES_PREFIX):
+                continue
+            entry_key = key[len(HYDRA_GAMES_PREFIX):].decode("utf-8", "replace")
+            try:
+                game = json.loads(value.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                continue
+            if not isinstance(game, dict) or game.get("isDeleted"):
+                continue
+            shop = str(game.get("shop") or entry_key.split(":", 1)[0])
+            object_id = str(game.get("objectId") or entry_key.split(":", 1)[-1])
+            cover = os.path.join(assets, f"{shop}-{object_id}", "icon.ico")
+            games.append(
+                {
+                    "key": entry_key,
+                    "title": str(game.get("title") or entry_key),
+                    "shop": shop,
+                    "object_id": object_id,
+                    "executable": str(game.get("executablePath") or ""),
+                    "cover": os.path.isfile(cover),
+                    "playtime_minutes": int((game.get("playTimeInMilliseconds") or 0) // 60000),
+                    "last_played": str(game.get("lastTimePlayed") or ""),
+                    "favorite": bool(game.get("favorite")),
+                }
+            )
+    except Exception as exc:
+        error = str(exc)[:200]
+    games.sort(key=lambda item: item["title"].lower())
+    return {"found": True, "games": games, "db_path": db_dir, "error": error}
+
+
+def hydra_cover(shop: str, object_id: str) -> dict:
+    """Ícone local do jogo como data URI (nada é baixado da internet)."""
+    folder = os.path.join(hydra_assets_dir(), f"{shop}-{object_id}")
+    for name in ("icon.ico", "icon.png", "grid.png", "cover.png", "library.png"):
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            if os.path.getsize(path) > 4 * MB:
+                continue
+            data = Path(path).read_bytes()
+        except OSError:
+            continue
+        mime = "image/x-icon" if name.endswith(".ico") else "image/png"
+        return {"found": True, "data_uri": f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"}
+    return {"found": False, "data_uri": None}
+
+
+def find_hydra_executable() -> str | None:
+    candidates: list[str] = []
+    local = os.environ.get("LOCALAPPDATA")
+    appdata = os.environ.get("APPDATA")
+    programs = os.environ.get("PROGRAMFILES")
+    if local:
+        candidates += [
+            os.path.join(local, "Programs", "Hydra", "Hydra.exe"),
+            os.path.join(local, "Programs", "hydralauncher", "Hydra.exe"),
+            os.path.join(local, "Hydra", "Hydra.exe"),
+        ]
+        try:
+            for path in Path(local, "Programs").glob("*Hydra*/Hydra*.exe"):
+                if "uninstall" not in path.name.lower():
+                    candidates.append(str(path))
+        except OSError:
+            pass
+    if appdata:
+        candidates.append(os.path.join(appdata, "hydralauncher", "Hydra.exe"))
+    if programs:
+        candidates.append(os.path.join(programs, "Hydra", "Hydra.exe"))
+    for proc in psutil.process_iter(["name", "exe"]):
+        try:
+            if "hydra" in (proc.info.get("name") or "").lower() and proc.info.get("exe"):
+                candidates.append(proc.info["exe"])
+        except psutil.Error:
+            continue
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def open_hydra() -> str:
+    exe = find_hydra_executable()
+    if not exe:
+        raise OSError("Executável do Hydra não encontrado nesta máquina.")
+    subprocess.Popen(
+        [exe],
+        cwd=os.path.dirname(exe),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return f"Hydra aberto ({exe})."
+
+
+def _monitor_game_process(pid: int, seconds: float = 30.0) -> None:
+    """Reaplica prioridade alta no processo e nos filhos por alguns segundos."""
+    deadline = time.time() + seconds
+    tracked = {pid}
+    while time.time() < deadline:
+        time.sleep(2)
+        try:
+            process = psutil.Process(pid)
+            candidates = process.children(recursive=True)
+            if process.is_running():
+                candidates.append(process)
+        except psutil.Error:
+            candidates = []
+        for candidate in candidates:
+            if candidate.pid in tracked:
+                continue
+            tracked.add(candidate.pid)
+            try:
+                candidate.nice(psutil.HIGH_PRIORITY_CLASS)
+            except psutil.Error:
+                continue
+
+
+def hydra_play(executable: str) -> dict:
+    """Inicia o jogo, aplica prioridade alta e monitora os filhos por 30 s."""
+    path = os.path.abspath(str(executable or ""))
+    if not os.path.isfile(path):
+        return {"ok": False, "message": "Executável do jogo não encontrado."}
+    name = os.path.basename(path)
+    reason = _blacklist_reason(name)
+    if reason:
+        return {"ok": False, "message": f"Não vou iniciar: {reason}."}
+    process = subprocess.Popen([path], cwd=os.path.dirname(path), stdin=subprocess.DEVNULL)
+    messages = [f"'{name}' iniciado (PID {process.pid})."]
+    try:
+        psutil.Process(process.pid).nice(psutil.HIGH_PRIORITY_CLASS)
+        messages.append("Prioridade alta aplicada.")
+    except psutil.Error as exc:
+        messages.append(f"Prioridade não aplicada ({exc}).")
+    threading.Thread(target=_monitor_game_process, args=(process.pid,), daemon=True).start()
+    messages.append("Monitorando por 30 s para reaplicar nos processos filhos.")
+    return {"ok": True, "message": " ".join(messages), "pid": process.pid}
+
+
+def turbo_apply() -> dict:
+    """Turbo reversível: energia, Game Mode e RAM (não garante FPS)."""
+    messages: list[str] = []
+    plan = power_plan()
+    stored = load_settings()
+    if plan.get("guid") and not stored.get("power_backup_guid"):
+        save_settings({"power_backup_guid": plan["guid"]})
+    change = set_power_plan("SCHEME_MIN")
+    messages.append(change.get("message") or "Energia: falhou.")
+    mode = game_mode_status()
+    if not mode.get("enabled"):
+        result = set_game_mode(True)
+        messages.append(result.get("message") or "Game Mode atualizado.")
+    else:
+        messages.append("Game Mode já estava ligado.")
+    try:
+        freed = free_working_sets()
+        messages.append(
+            f"RAM: {freed['optimized']} processo(s), {format_bytes(freed['working_set_bytes'])} reduzidos."
+        )
+    except Exception as exc:
+        messages.append(f"RAM: falhou ({exc}).")
+    return {"ok": True, "message": "Turbo: " + " · ".join(messages), "turbo": True}
+
+
+def turbo_restore() -> dict:
+    """Desfaz o plano de energia e o Game Mode guardados pelo Turbo."""
+    messages: list[str] = []
+    stored = load_settings()
+    guid = stored.get("power_backup_guid")
+    if guid:
+        result = _run_hidden(["powercfg", "/setactive", str(guid)], timeout=20)
+        if result.returncode == 0:
+            messages.append(f"Plano de energia restaurado ({power_plan()['name']}).")
+        else:
+            messages.append("Energia: não foi possível restaurar (admin).")
+        save_settings({"power_backup_guid": ""})
+    else:
+        messages.append("Energia: nenhum backup salvo.")
+    restored = restore_game_mode()
+    messages.append(restored.get("message") or "Game Mode sem backup.")
+    return {"ok": True, "message": "Restauração: " + " · ".join(messages)}
+
+
+# ---------------------------------------------------------------------------
+# Melhoria: inventário de hardware, análise e recomendações de upgrade
+# ---------------------------------------------------------------------------
+# Preços ESTIMADOS em reais (referência dez/2026, tabela estática - não é
+# cotação ao vivo). Faixas amplas para não prometer preço exato.
+UPGRADE_PRICES = {
+    "ssd_nvme_1tb": {
+        "title": "SSD NVMe 1 TB",
+        "low": 380,
+        "high": 550,
+        "gain": "Windows, programas e jogos abrem muito mais rápido",
+        "search": "SSD NVMe 1TB",
+    },
+    "ssd_sata_480": {
+        "title": "SSD SATA 480 GB",
+        "low": 220,
+        "high": 320,
+        "gain": "Grande ganho de velocidade mesmo sem slot M.2",
+        "search": "SSD SATA 480GB",
+    },
+    "ram_8_ddr4": {
+        "title": "Mais 8 GB DDR4 3200 MHz",
+        "low": 130,
+        "high": 200,
+        "gain": "Mais abas e jogos sem travar; ativa o dual-channel",
+        "search": "memoria DDR4 8GB 3200MHz",
+    },
+    "ram_16_ddr4": {
+        "title": "Kit 16 GB DDR4 3200 MHz",
+        "low": 260,
+        "high": 380,
+        "gain": "Folga real para jogos e edição",
+        "search": "kit memoria DDR4 16GB 3200MHz",
+    },
+    "ram_16_ddr5": {
+        "title": "Kit 16 GB DDR5 5600 MHz",
+        "low": 380,
+        "high": 520,
+        "gain": "Folga real para jogos e edição",
+        "search": "kit memoria DDR5 16GB 5600MHz",
+    },
+    "gpu_entry": {
+        "title": "Placa de vídeo de entrada (RTX 3050 / RX 6600)",
+        "low": 1200,
+        "high": 1600,
+        "gain": "Jogos em Full HD com qualidade muito maior",
+        "search": "placa de video RTX 3050 RX 6600",
+    },
+    "cpu_kit": {
+        "title": "CPU + placa-mãe (kit de geração recente)",
+        "low": 900,
+        "high": 1900,
+        "gain": "Mais desempenho em jogos e tarefas pesadas",
+        "search": "kit upgrade placa mae processador",
+    },
+    "psu_550": {
+        "title": "Fonte 550 W 80+ Bronze",
+        "low": 250,
+        "high": 350,
+        "gain": "Segurança se a placa de vídeo for trocada",
+        "search": "fonte 550W 80 plus bronze",
+    },
+    "pc_entry": {
+        "title": "PC novo de entrada",
+        "low": 3500,
+        "high": 4500,
+        "gain": "Base nova quando 3+ peças limitam",
+        "search": "pc gamer entrada",
+    },
+    "pc_value": {
+        "title": "PC novo custo-benefício",
+        "low": 5500,
+        "high": 7000,
+        "gain": "Melhor relação preço/desempenho",
+        "search": "pc gamer custo beneficio",
+    },
+}
+
+# Perfis das lojas (opinião rotulada; nada de links de produto inventados).
+UPGRADE_STORES = (
+    {
+        "key": "olx",
+        "name": "OLX",
+        "profile": "Usado/mais barato",
+        "cheap_note": "costuma ser o mais barato no usado (risco maior)",
+        "url": "https://www.olx.com.br/brasil?q={term}",
+    },
+    {
+        "key": "shopee",
+        "name": "Shopee",
+        "profile": "Variedade e cupons",
+        "cheap_note": "preço médio, depende do cupom",
+        "url": "https://shopee.com.br/search?keyword={term}",
+    },
+    {
+        "key": "aliexpress",
+        "name": "AliExpress",
+        "profile": "Importado barato, imposto pode encarecer",
+        "cheap_note": "às vezes o mais barato mesmo com imposto",
+        "url": "https://www.aliexpress.com/wholesale?SearchText={term}",
+    },
+    {
+        "key": "mercadolivre",
+        "name": "Mercado Livre",
+        "profile": "Preço variado; confira reputação",
+        "cheap_note": "varia muito; compare vendedores",
+        "url": "https://lista.mercadolivre.com.br/{slug}",
+    },
+    {
+        "key": "pichau",
+        "name": "Pichau",
+        "profile": "Loja especializada",
+        "cheap_note": "boas promoções",
+        "url": "https://www.pichau.com.br/search?q={term}",
+    },
+    {
+        "key": "kabum",
+        "name": "KaBuM!",
+        "profile": "Loja especializada",
+        "cheap_note": "promoções e frete rápido",
+        "url": "https://www.kabum.com.br/busca/{slug}",
+    },
+    {
+        "key": "terabyte",
+        "name": "Terabyte",
+        "profile": "Loja especializada em hardware",
+        "cheap_note": "promoções",
+        "url": "https://www.terabyteshop.com.br/busca?str={term}",
+    },
+)
+
+_SMBIOS_MEMORY_TYPES = {
+    20: "DDR",
+    21: "DDR2",
+    22: "DDR2 FB-DIMM",
+    24: "DDR3",
+    26: "DDR4",
+    27: "LPDDR",
+    28: "LPDDR2",
+    29: "LPDDR3",
+    30: "LPDDR4",
+    34: "DDR5",
+    35: "LPDDR5",
+}
+
+
+def _slug(text: str) -> str:
+    slug = re.sub(r"[^0-9a-z]+", "-", str(text).lower())
+    return slug.strip("-")
+
+
+def store_search_url(store_key: str, term: str) -> str:
+    """URL de BUSCA na loja (nunca um link de produto)."""
+    for store in UPGRADE_STORES:
+        if store["key"] == store_key:
+            template = store["url"]
+            term = str(term or "").strip()
+            if not term:
+                raise ValueError("Termo de busca vazio.")
+            if "{slug}" in template:
+                return template.format(slug=_slug(term))
+            import urllib.parse
+
+            return template.format(term=urllib.parse.quote_plus(term))
+    raise ValueError(f"Loja desconhecida: {store_key}")
+
+
+def store_link(store_key: str, term: str) -> dict:
+    store = next((item for item in UPGRADE_STORES if item["key"] == store_key), None)
+    if store is None:
+        raise ValueError(f"Loja desconhecida: {store_key}")
+    return {
+        "key": store["key"],
+        "name": store["name"],
+        "profile": store["profile"],
+        "cheap_note": store["cheap_note"],
+        "url": store_search_url(store_key, term),
+    }
+
+
+def _is_integrated_gpu(name: str) -> bool:
+    lowered = (name or "").lower()
+    if "nvidia" in lowered or "geforce" in lowered or "quadro" in lowered:
+        return False
+    if "radeon" in lowered and ("rx " in lowered or "pro " in lowered):
+        return False
+    if "intel" in lowered and "arc" in lowered:
+        return False
+    integrated_tokens = (
+        "intel",
+        "uhd graphics",
+        "hd graphics",
+        "iris",
+        "radeon graphics",
+        "radeon(tm) graphics",
+        "microsoft basic",
+        "vega 8",
+        "vega 7",
+        "vega 6",
+        "graphics",
+    )
+    return any(token in lowered for token in integrated_tokens)
+
+
+def _cpu_generation(name: str) -> dict:
+    """Estimativa por padrões do nome (documentada, não é dado oficial)."""
+    lowered = (name or "").lower()
+    family = None
+    generation = None
+    match = re.search(r"i([3579])-(\d{3,5})", lowered)
+    if match:
+        family = f"Intel Core i{match.group(1)}"
+        digits = match.group(2)
+        if len(digits) >= 5:
+            generation = int(digits[:2])
+        elif digits[0] == "1":
+            # 10ª a 14ª geração usam 4 dígitos iniciando por 1 (ex.: 1215U).
+            generation = int(digits[:2])
+        else:
+            generation = int(digits[0])
+    else:
+        match = re.search(r"ryzen\s*([3579])\s*(\d{4})", lowered)
+        if match:
+            family = f"AMD Ryzen {match.group(1)}"
+            generation = int(match.group(2)[0]) * 1000
+    old = False
+    if family and family.startswith("Intel") and generation is not None:
+        old = generation <= 4
+    if family and family.startswith("AMD") and generation is not None:
+        old = generation <= 2000
+    return {"family": family, "generation": generation, "old": old}
+
+
+def hardware_inventory() -> dict:
+    """CPU, GPU, módulos de RAM, placa-mãe e discos (somente leitura via CIM)."""
+    inventory: dict = {
+        "cpu": {"name": None, "cores": None, "threads": None, "ghz": None},
+        "gpus": [],
+        "memory": {"total": 0, "modules": [], "type": None, "single_channel": None},
+        "board": None,
+        "disks": [],
+        "system_disk": {"mountpoint": None, "media": None, "health": None},
+        "source": "CIM/PowerShell",
+        "error": None,
+    }
+    try:
+        script = (
+            "$cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { "
+            "[pscustomobject]@{ name = $_.Name; memory = [double]$_.AdapterRAM; driver = $_.DriverVersion } }); "
+            "$mem = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue | ForEach-Object { "
+            "[pscustomobject]@{ capacity = [double]$_.Capacity; speed = $_.Speed; type = $_.SMBIOSMemoryType; "
+            "manufacturer = $_.Manufacturer; slot = $_.DeviceLocator } }); "
+            "$board = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue; "
+            "$disk = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object { "
+            "[pscustomobject]@{ friendly = $_.FriendlyName; media = [string]$_.MediaType; size = [double]$_.Size; health = [string]$_.HealthStatus } }); "
+            "$systemDrive = @(Get-Partition -DriveLetter $env:SystemDrive.Substring(0,1) -ErrorAction SilentlyContinue | "
+            "Get-Disk | ForEach-Object { [pscustomobject]@{ media = [string]$_.MediaType; health = [string]$_.HealthStatus; friendly = $_.FriendlyName } }); "
+            "[pscustomobject]@{ cpu = [pscustomobject]@{ name = $cpu.Name; cores = $cpu.NumberOfCores; "
+            "threads = $cpu.NumberOfLogicalProcessors; maxClock = $cpu.MaxClockSpeed }; gpus = $gpus; memoryModules = $mem; "
+            "board = \"$($board.Manufacturer) $($board.Product)\"; physicalDisks = $disk; systemDisk = $systemDrive } | "
+            "ConvertTo-Json -Compress -Depth 5"
+        )
+        data = _powershell_json(script, timeout=90) or {}
+        if not isinstance(data, dict):
+            data = {}
+        cpu = data.get("cpu") or {}
+        clock = cpu.get("maxClock")
+        inventory["cpu"] = {
+            "name": (cpu.get("name") or "").strip() or None,
+            "cores": cpu.get("cores"),
+            "threads": cpu.get("threads"),
+            "ghz": round(float(clock) / 1000.0, 2) if clock else None,
+        }
+        inventory["gpus"] = [
+            {
+                "name": str(gpu.get("name") or ""),
+                "memory_bytes": int(gpu.get("memory") or 0),
+                "driver": str(gpu.get("driver") or ""),
+                "integrated": _is_integrated_gpu(str(gpu.get("name") or "")),
+            }
+            for gpu in _as_list(data.get("gpus"))
+            if isinstance(gpu, dict)
+        ]
+        modules = []
+        for module in _as_list(data.get("memoryModules")):
+            if not isinstance(module, dict):
+                continue
+            modules.append(
+                {
+                    "capacity": int(module.get("capacity") or 0),
+                    "speed": module.get("speed"),
+                    "type": _SMBIOS_MEMORY_TYPES.get(int(module.get("type") or 0), "desconhecido")
+                    if module.get("type")
+                    else "desconhecido",
+                    "manufacturer": str(module.get("manufacturer") or "").strip(),
+                    "slot": str(module.get("slot") or "").strip(),
+                }
+            )
+        try:
+            total = int(psutil.virtual_memory().total)
+        except Exception:
+            total = sum(module["capacity"] for module in modules)
+        memory_type = next((module["type"] for module in modules if module["type"] != "desconhecido"), None)
+        inventory["memory"] = {
+            "total": total,
+            "modules": modules,
+            "type": memory_type,
+            "single_channel": len(modules) == 1,
+        }
+        inventory["board"] = (str(data.get("board") or "").strip()) or None
+        inventory["disks"] = [
+            {
+                "friendly": str(disk.get("friendly") or ""),
+                "media": str(disk.get("media") or ""),
+                "size": int(disk.get("size") or 0),
+                "health": str(disk.get("health") or ""),
+            }
+            for disk in _as_list(data.get("physicalDisks"))
+            if isinstance(disk, dict)
+        ]
+        system = next(
+            (item for item in _as_list(data.get("systemDisk")) if isinstance(item, dict)), {}
+        )
+        try:
+            system_mount = os.path.splitdrive(
+                os.environ.get("SystemDrive") or os.environ.get("SystemRoot") or "C:"
+            )[0] + "\\"
+        except Exception:
+            system_mount = None
+        inventory["system_disk"] = {
+            "mountpoint": system_mount,
+            "media": str(system.get("media") or "") or None,
+            "health": str(system.get("health") or "") or None,
+            "friendly": str(system.get("friendly") or "") or None,
+        }
+        inventory["detected_at"] = datetime.now().isoformat(timespec="seconds")
+    except Exception as exc:
+        inventory["error"] = str(exc)[:200]
+    return inventory
+
+
+def analyze_upgrade(inventory: dict | None = None) -> dict:
+    """Heurísticas de peças antigas + recomendações priorizadas (estimativa)."""
+    hardware = inventory if inventory is not None else hardware_inventory()
+    issues: list[dict] = []
+    recommendations: list[dict] = []
+    seen_recommendations: set[str] = set()
+
+    def recommend(price_key: str, severity: str) -> None:
+        if price_key in seen_recommendations:
+            return
+        seen_recommendations.add(price_key)
+        price = UPGRADE_PRICES[price_key]
+        recommendations.append(
+            {
+                "key": price_key,
+                "title": price["title"],
+                "gain": price["gain"],
+                "price_low": price["low"],
+                "price_high": price["high"],
+                "search": price["search"],
+                "severity": severity,
+                "stores": [store_link(store["key"], price["search"]) for store in UPGRADE_STORES],
+            }
+        )
+
+    memory = hardware.get("memory") or {}
+    total = int(memory.get("total") or 0)
+    memory_type = memory.get("type") or "desconhecido"
+    if total and total < 8 * 1024**3:
+        issues.append(
+            {"key": "ram_critica", "title": f"RAM total baixa ({format_bytes(total)})",
+             "why": "Com menos de 8 GB o Windows usa o pagefile e tudo engasga.",
+             "severity": "alta"}
+        )
+    elif total and total < 16 * 1024**3:
+        issues.append(
+            {"key": "ram_limite", "title": f"RAM abaixo do ideal ({format_bytes(total)})",
+             "why": "Menos de 16 GB limita jogos e muitas abas.",
+             "severity": "media"}
+        )
+    if memory.get("single_channel"):
+        issues.append(
+            {"key": "single_channel", "title": "RAM em canal único (1 módulo)",
+             "why": "Dois módulos iguais dobram a largura de banda da memória.",
+             "severity": "media"}
+        )
+    if total and total < 16 * 1024**3:
+        if memory_type == "DDR5":
+            recommend("ram_16_ddr5", "alta" if total < 8 * 1024**3 else "media")
+        elif memory_type == "DDR4" and len(memory.get("modules") or []) == 1:
+            recommend("ram_8_ddr4", "alta" if total < 8 * 1024**3 else "media")
+        else:
+            recommend("ram_16_ddr4", "alta" if total < 8 * 1024**3 else "media")
+
+    system_media = ((hardware.get("system_disk") or {}).get("media") or "").lower()
+    if "hdd" in system_media:
+        issues.append(
+            {"key": "hdd_sistema", "title": "HDD como disco do sistema",
+             "why": "É o maior gargalo do Windows: tudo fica lento.",
+             "severity": "alta"}
+        )
+        recommend("ssd_nvme_1tb", "alta")
+    elif system_media and "ssd" not in system_media:
+        issues.append(
+            {"key": "disco_desconhecido", "title": "Tipo do disco do sistema desconhecido",
+             "why": "Não foi possível confirmar SSD; se for HDD, troque primeiro.",
+             "severity": "baixa"}
+        )
+
+    gpus = [gpu for gpu in (hardware.get("gpus") or []) if gpu.get("name")]
+    dedicated = [gpu for gpu in gpus if not gpu.get("integrated")]
+    if gpus and not dedicated:
+        issues.append(
+            {"key": "gpu_integrada", "title": f"Somente GPU integrada ({gpus[0]['name']})",
+             "why": "Vídeo integrado é fraco para jogos e edição.",
+             "severity": "media"}
+        )
+        recommend("gpu_entry", "media")
+
+    cpu = hardware.get("cpu") or {}
+    cpu_age = _cpu_generation(cpu.get("name") or "")
+    if cpu_age["old"]:
+        issues.append(
+            {"key": "cpu_antiga", "title": f"CPU antiga ({cpu.get('name')})",
+             "why": f"{cpu_age['family']} de geração antiga limita tarefas pesadas.",
+             "severity": "media"}
+        )
+        recommend("cpu_kit", "media")
+
+    if platform.release().startswith("10") or str(platform.version()).startswith("10.0.19"):
+        issues.append(
+            {"key": "windows_10", "title": "Windows 10 (fim de suporte)",
+             "why": "O suporte encerrou em out/2025: sem atualizações de segurança.",
+             "severity": "media"}
+        )
+
+    issues.append(
+        {"key": "fonte", "title": "Fonte (PSU) não é detectável",
+         "why": "Nenhum software confiável identifica modelo/potência da fonte; confira a etiqueta física.",
+         "severity": "baixa"}
+    )
+    if recommendations:
+        recommend("psu_550", "baixa")
+
+    serious = sum(1 for issue in issues if issue["severity"] in ("alta", "media") and issue["key"] not in ("fonte",))
+    order = ["ssd_nvme_1tb", "ssd_sata_480", "ram_16_ddr5", "ram_16_ddr4", "ram_8_ddr4", "gpu_entry", "cpu_kit", "psu_550"]
+    recommendations.sort(key=lambda item: order.index(item["key"]) if item["key"] in order else 99)
+
+    new_pc = {"needed": serious >= 3, "options": []}
+    if new_pc["needed"]:
+        for key in ("pc_entry", "pc_value"):
+            price = UPGRADE_PRICES[key]
+            new_pc["options"].append(
+                {
+                    "key": key,
+                    "title": price["title"],
+                    "gain": price["gain"],
+                    "price_low": price["low"],
+                    "price_high": price["high"],
+                    "search": price["search"],
+                    "stores": [store_link(store["key"], price["search"]) for store in UPGRADE_STORES],
+                }
+            )
+
+    return {
+        "issues": issues,
+        "recommendations": recommendations,
+        "new_pc": new_pc,
+        "warnings": [
+            "Preços são estimativas estáticas (referência dez/2026), não ao vivo - confira no link da loja.",
+            "Compatibilidade precisa ser conferida: soquete da CPU, tipo de DDR, slot M.2, potência da fonte.",
+            "Comprar usado (OLX etc.) tem risco: teste a peça e prefira vendedores com reputação.",
+            "As classificações são heurísticas por nome/modelo, não um diagnóstico oficial.",
+        ],
+        "estimate_note": "Estimativa heurística, não é medição de fábrica.",
+    }
+
+
+def improvement_report(inventory: dict | None = None) -> dict:
+    hardware = inventory if inventory is not None else hardware_inventory()
+    try:
+        analysis = analyze_upgrade(hardware)
+    except Exception as exc:
+        analysis = {
+            "issues": [],
+            "recommendations": [],
+            "new_pc": {"needed": False, "options": []},
+            "warnings": [f"Falha na análise: {exc}"],
+        }
+    return {"hardware": hardware, **analysis, "error": hardware.get("error")}
+
+
+# ---------------------------------------------------------------------------
+# Benchmark & Stress (CPU real; GPU via WebGL na interface)
+# ---------------------------------------------------------------------------
+_STRESS_LOCK = threading.Lock()
+_STRESS: dict = {"processes": [], "stop": None, "started": 0.0, "duration": 0}
+
+
+def cpu_z_info() -> dict:
+    """Informações detalhadas no estilo CPU-Z (somente leitura)."""
+    script = (
+        "$cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1; "
+        "$gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { "
+        "[pscustomobject]@{ name = $_.Name; memory = [double]$_.AdapterRAM; driver = $_.DriverVersion; "
+        "driverDate = $(if ($_.DriverDate) { $_.DriverDate.ToString('dd/MM/yyyy') } else { '' }); "
+        "vendor = $_.AdapterCompatibility } }); "
+        "$mem = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue | ForEach-Object { "
+        "[pscustomobject]@{ capacity = [double]$_.Capacity; speed = $_.Speed; type = $_.SMBIOSMemoryType; "
+        "manufacturer = $_.Manufacturer; slot = $_.DeviceLocator; part = $_.PartNumber } }); "
+        "$board = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue; "
+        "$bios = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue; "
+        "[pscustomobject]@{ "
+        "cpu = [pscustomobject]@{ name = $cpu.Name; manufacturer = $cpu.Manufacturer; cores = $cpu.NumberOfCores; "
+        "threads = $cpu.NumberOfLogicalProcessors; maxClock = $cpu.MaxClockSpeed; socket = $cpu.SocketDesignation; "
+        "virtualization = $cpu.VirtualizationFirmwareEnabled; architecture = $cpu.Architecture; "
+        "l2 = $cpu.L2CacheSize; l3 = $cpu.L3CacheSize }; "
+        "gpus = $gpus; memoryModules = $mem; "
+        "board = \"$($board.Manufacturer) $($board.Product)\"; "
+        "bios = \"$($bios.Manufacturer) $($bios.SMBIOSBIOSVersion) ($(if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('dd/MM/yyyy') } else { '' }))\"; "
+        "biosVersion = $bios.SMBIOSBIOSVersion } | ConvertTo-Json -Compress -Depth 5"
+    )
+    architecture_names = {0: "x86", 5: "ARM", 9: "x64", 12: "ARM64"}
+    try:
+        data = _powershell_json(script, timeout=60) or {}
+    except Exception as exc:
+        return {"error": str(exc)[:200], "cpu": {}, "gpus": [], "memory_modules": [], "board": None, "bios": None}
+    if not isinstance(data, dict):
+        data = {}
+    cpu = data.get("cpu") or {}
+    try:
+        current_clock = psutil.cpu_freq().current if psutil.cpu_freq() else None
+    except Exception:
+        current_clock = None
+    cpu_info = {
+        "name": (cpu.get("name") or "").strip() or None,
+        "manufacturer": cpu.get("manufacturer"),
+        "cores": cpu.get("cores"),
+        "threads": cpu.get("threads"),
+        "max_ghz": round(float(cpu.get("maxClock") or 0) / 1000.0, 2) or None,
+        "current_ghz": round(float(current_clock) / 1000.0, 2) if current_clock else None,
+        "socket": cpu.get("socket") or None,
+        "virtualization": bool(cpu.get("virtualization")) if cpu.get("virtualization") is not None else None,
+        "architecture": architecture_names.get(int(cpu.get("architecture") or -1), "desconhecida"),
+        "l2_bytes": int(cpu.get("l2") or 0) * 1024 or None,
+        "l3_bytes": int(cpu.get("l3") or 0) * 1024 or None,
+    }
+    gpus = []
+    for gpu in _as_list(data.get("gpus")):
+        if not isinstance(gpu, dict):
+            continue
+        gpus.append(
+            {
+                "name": str(gpu.get("name") or ""),
+                "vram_bytes": int(gpu.get("memory") or 0) or None,
+                "driver": str(gpu.get("driver") or ""),
+                "driver_date": str(gpu.get("driverDate") or ""),
+                "vendor": str(gpu.get("vendor") or ""),
+            }
+        )
+    modules = []
+    for module in _as_list(data.get("memoryModules")):
+        if not isinstance(module, dict):
+            continue
+        modules.append(
+            {
+                "capacity": int(module.get("capacity") or 0),
+                "speed": module.get("speed"),
+                "type": _SMBIOS_MEMORY_TYPES.get(int(module.get("type") or 0), "desconhecido") if module.get("type") else "desconhecido",
+                "manufacturer": str(module.get("manufacturer") or "").strip(),
+                "slot": str(module.get("slot") or "").strip(),
+                "part": str(module.get("part") or "").strip(),
+            }
+        )
+    return {
+        "cpu": cpu_info,
+        "gpus": gpus,
+        "memory_modules": modules,
+        "board": (str(data.get("board") or "").strip()) or None,
+        "bios": (str(data.get("bios") or "").strip()) or None,
+        "error": None,
+    }
+
+
+def _benchmark_work(seconds: float) -> int:
+    """Carga determinística: matemática + SHA-256 + zlib por um tempo fixo."""
+    end = time.perf_counter() + seconds
+    iterations = 0
+    value = 12345
+    digest = hashlib.sha256()
+    while time.perf_counter() < end:
+        for _ in range(200):
+            value = (value * 1103515245 + 12345) & 0x7FFFFFFF
+            digest.update(value.to_bytes(4, "little"))
+        if iterations % 8 == 0:
+            zlib.compress(digest.digest() * 128, 6)
+        iterations += 200
+    return iterations
+
+
+def _benchmark_worker(args) -> int:
+    seconds = args[0] if args else 1.0
+    return _benchmark_work(seconds)
+
+
+def benchmark_history_path() -> Path:
+    return settings_path().parent / "benchmark_history.json"
+
+
+def _load_benchmark_history() -> dict:
+    try:
+        data = json.loads(benchmark_history_path().read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {"cpu": list(data.get("cpu") or []), "gpu": list(data.get("gpu") or [])}
+    except (OSError, ValueError):
+        pass
+    return {"cpu": [], "gpu": []}
+
+
+def save_gpu_benchmark(avg_fps: float, low_fps: float, renderer: str) -> dict:
+    """Guarda o resultado do benchmark WebGL no histórico local."""
+    history = _load_benchmark_history()
+    history["gpu"].append(
+        {
+            "avg_fps": round(float(avg_fps), 1),
+            "low_fps": round(float(low_fps), 1),
+            "renderer": str(renderer or "")[:160],
+            "at": datetime.now().isoformat(timespec="seconds"),
+        }
+    )
+    history["gpu"] = history["gpu"][-20:]
+    try:
+        path = benchmark_history_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporary, path)
+    except OSError:
+        pass
+    return history
+
+
+def cpu_benchmark(seconds: float = 1.0) -> dict:
+    """Benchmark de CPU single e multi-core (1 processo por núcleo físico)."""
+    seconds = max(0.5, min(float(seconds or 1.0), 10.0))
+    single_iterations = _benchmark_work(seconds)
+    physical = psutil.cpu_count(logical=False) or 1
+    workers = max(1, min(physical, 16))
+    total_iterations = single_iterations
+    if workers > 1:
+        context = multiprocessing.get_context("spawn")
+        with context.Pool(workers) as pool:
+            results = pool.map(_benchmark_worker, [(seconds,)] * workers)
+        total_iterations = sum(int(value) for value in results)
+    single = int(round(single_iterations / seconds))
+    multi = int(round(total_iterations / seconds))
+    speedup = round(multi / single, 2) if single else 0.0
+    cpu_name = None
+    try:
+        cpu_name = platform.processor() or None
+    except Exception:
+        cpu_name = None
+    history = _load_benchmark_history()
+    previous = history["cpu"][-1] if history["cpu"] else None
+    history["cpu"].append(
+        {
+            "single": single,
+            "multi": multi,
+            "workers": workers,
+            "seconds": seconds,
+            "at": datetime.now().isoformat(timespec="seconds"),
+        }
+    )
+    history["cpu"] = history["cpu"][-20:]
+    try:
+        path = benchmark_history_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporary, path)
+    except OSError:
+        pass
+    return {
+        "ok": True,
+        "single": single,
+        "multi": multi,
+        "speedup": speedup,
+        "workers": workers,
+        "seconds": seconds,
+        "previous": previous,
+        "history": history["cpu"][-10:],
+        "cpu": cpu_name,
+        "message": f"Single {single} ops/s · Multi {multi} ops/s ({speedup}x com {workers} processos).",
+    }
+
+
+def _stress_worker(stop_event) -> None:
+    value = 1
+    while not stop_event.is_set():
+        value = (value * 48271) % 2147483647
+
+
+def _stress_watchdog(stop_event, seconds: float, processes: list) -> None:
+    stop_event.wait(seconds)
+    stop_event.set()
+    for process in processes:
+        process.join(timeout=3)
+        if process.is_alive():
+            try:
+                process.terminate()
+            except Exception:
+                pass
+
+
+def cpu_stress_start(seconds: int = 30) -> dict:
+    """Carga em todos os núcleos com parada garantida (máx. 5 minutos)."""
+    seconds = max(5, min(int(seconds or 30), 300))
+    with _STRESS_LOCK:
+        if _STRESS["processes"]:
+            return {"ok": False, "message": "Já existe um teste de stress rodando."}
+        context = multiprocessing.get_context("spawn")
+        stop_event = context.Event()
+        workers = max(1, min(psutil.cpu_count(logical=True) or 4, 16))
+        processes = []
+        for _ in range(workers):
+            process = context.Process(target=_stress_worker, args=(stop_event,), daemon=True)
+            process.start()
+            processes.append(process)
+        _STRESS.update(
+            {"processes": processes, "stop": stop_event, "started": time.time(), "duration": seconds}
+        )
+        threading.Thread(
+            target=_stress_watchdog, args=(stop_event, seconds, processes), daemon=True
+        ).start()
+    return {
+        "ok": True,
+        "message": f"Stress iniciado por até {seconds} s em {workers} processo(s).",
+        "duration": seconds,
+    }
+
+
+def cpu_stress_stop() -> dict:
+    with _STRESS_LOCK:
+        processes = _STRESS["processes"]
+        stop_event = _STRESS["stop"]
+        _STRESS.update({"processes": [], "stop": None, "started": 0.0, "duration": 0})
+    if stop_event is not None:
+        stop_event.set()
+    for process in processes:
+        process.join(timeout=3)
+        if process.is_alive():
+            try:
+                process.terminate()
+            except Exception:
+                pass
+    return {"ok": True, "message": "Stress interrompido."}
+
+
+def cpu_stress_status() -> dict:
+    with _STRESS_LOCK:
+        running = bool(_STRESS["processes"])
+        started = _STRESS["started"]
+        duration = _STRESS["duration"]
+    remaining = max(0, int(duration - (time.time() - started))) if running else 0
+    return {
+        "running": running,
+        "remaining": remaining,
+        "cpu_percent": psutil.cpu_percent(interval=None),
+        "ram_percent": psutil.virtual_memory().percent,
+    }
+
+
+def cpu_temperature() -> dict:
+    """Temperatura aproximada via WMI (muitas máquinas não expõem o sensor)."""
+    if not IS_WINDOWS:
+        return {"available": False, "celsius": None, "error": "Disponível apenas no Windows."}
+    try:
+        data = _powershell_json(
+            "Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature "
+            "-ErrorAction Stop | Select-Object -First 1 -ExpandProperty CurrentTemperature | "
+            "ConvertTo-Json -Compress",
+            timeout=25,
+        )
+        if data is None:
+            return {"available": False, "celsius": None, "error": "Sensor não exposto por esta máquina."}
+        celsius = round(float(data) / 10.0 - 273.15, 1)
+        if not (-40 <= celsius <= 150):
+            return {"available": False, "celsius": None, "error": "Leitura fora do intervalo plausível."}
+        return {"available": True, "celsius": celsius, "error": None}
+    except Exception as exc:
+        return {"available": False, "celsius": None, "error": str(exc)[:200]}
 
 
 # ---------------------------------------------------------------------------
