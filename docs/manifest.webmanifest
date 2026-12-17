@@ -1,0 +1,20 @@
+{
+  "name": "OpenOptimizer Mobile",
+  "short_name": "OpenOptimizer",
+  "description": "Companheiro mobile do OpenOptimizer: informações do aparelho, testes de internet, DNS e GPU, com honestidade sobre o que o celular permite.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#e11d48",
+  "background_color": "#0b0e14",
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

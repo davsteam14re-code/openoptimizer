@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OpenOptimizer Mobile</title>
+  <meta name="description" content="Companheiro mobile do OpenOptimizer: informações do aparelho, testes de internet, DNS e GPU, com honestidade sobre o que o celular permite.">
+  <meta name="theme-color" content="#e11d48">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="OpenOptimizer">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Definições de ícones (SVG inline, sem libs) -->
+  <svg class="svg-defs" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l3.5-3.5"/><circle cx="12" cy="14" r="1.6"/><path d="M4 18h16"/></symbol>
+      <symbol id="i-network" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5.5 12a10 10 0 0 1 13 0"/><path d="M9 15.5a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="16" height="10" rx="3"/><path d="M21 10.5v3"/><path d="M5.5 10v4"/></symbol>
+      <symbol id="i-memory" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+      <symbol id="i-storage" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.4"/><path d="M3 14h18"/><path d="M8 18h.01M12 18h.01"/></symbol>
+      <symbol id="i-screen" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-gpu" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="8" cy="12" r="2.5"/><path d="M14 10h5M14 14h5"/><path d="M6 18v3M10 18v3"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></symbol>
+      <symbol id="i-install" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M12 6v6"/><path d="M9.5 9.5L12 12l2.5-2.5"/><path d="M10 19h4"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M10 19h4"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+      <symbol id="i-pc" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6M14 11v6"/></symbol>
+      <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 9v5"/><path d="M12 17h.01"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">ON</div>
+        <div class="brand-text">
+          <strong>OpenOptimizer</strong>
+          <span>Mobile · companheiro do PC</span>
+        </div>
+      </div>
+      <div class="topbar-side">
+        <button class="btn btn-primary btn-xs" id="install-topbar" type="button" hidden>Instalar</button>
+        <span class="status" id="net-status" title="Estado da conexão">
+          <span class="status-dot"></span>
+          <span data-bind="net-status-text">Online</span>
+        </span>
+      </div>
+    </header>
+
+    <div class="top-credit" role="note">
+      <span>Criador: Davi Nunes Oliveira</span>
+      <span>Eu fiz esse app para meus amigos Vittor, Davi, João e Luís 👍</span>
+    </div>
+
+    <main class="content">
+      <!-- ============================ Início ============================ -->
+      <section class="page active" id="page-home" data-page="home" aria-labelledby="home-title">
+        <div class="section-head between">
+          <h1 class="page-title" id="home-title">Início</h1>
+          <span class="hint">tempo real</span>
+        </div>
+
+        <article class="card score-card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon"><svg aria-hidden="true"><use href="#i-gauge"/></svg></span>
+              <h3>Pontuação mobile</h3>
+            </div>
+            <span class="chip" data-bind="score-chip">–</span>
+          </header>
+          <div class="score-main">
+            <div class="ring">
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="ring-track" cx="60" cy="60" r="52"/>
+                <circle class="ring-value" id="score-ring-value" cx="60" cy="60" r="52"/>
+              </svg>
+              <div class="ring-center"><strong data-bind="score-value">–</strong><span>de 100</span></div>
+            </div>
+            <div class="score-meta">
+              <strong data-bind="score-grade">Medindo…</strong>
+              <p class="muted" data-bind="score-detail">Rede, bateria, armazenamento e GPU.</p>
+            </div>
+          </div>
+          <canvas class="radar" id="radar" height="230" aria-label="Perfil da pontuação por área"></canvas>
+          <div class="score-axes" id="score-axes"></div>
+          <p class="note">A pontuação usa só o que o navegador expõe. Os testes de internet e de GPU deixam a medição mais precisa.</p>
+        </article>
+
+        <div class="section-head between">
+          <h2>Este aparelho</h2>
+          <button class="link-btn" id="refresh-device" type="button">Atualizar</button>
+        </div>
+
+        <div class="tile-grid">
+          <article class="tile">
+            <header class="tile-head">
+              <span class="card-icon tone-amber"><svg aria-hidden="true"><use href="#i-battery"/></svg></span>
+              <span class="chip chip-xs" data-bind="battery-chip">…</span>
+            </header>
+            <strong class="tile-value" data-bind="battery-level">–</strong>
+            <div class="bar"><span class="bar-fill" data-bar="battery"></span></div>
+            <p class="tile-detail" data-bind="battery-detail">Consultando…</p>
+          </article>
+
+          <article class="tile">
+            <header class="tile-head">
+              <span class="card-icon tone-purple"><svg aria-hidden="true"><use href="#i-memory"/></svg></span>
+              <span class="chip chip-xs" data-bind="memory-chip">…</span>
+            </header>
+            <strong class="tile-value" data-bind="memory-value">–</strong>
+            <p class="tile-detail" data-bind="memory-detail">Consultando…</p>
+          </article>
+
+          <article class="tile">
+            <header class="tile-head">
+              <span class="card-icon tone-blue"><svg aria-hidden="true"><use href="#i-storage"/></svg></span>
+              <span class="chip chip-xs" data-bind="storage-chip">…</span>
+            </header>
+            <strong class="tile-value" data-bind="storage-value">–</strong>
+            <div class="bar"><span class="bar-fill" data-bar="storage"></span></div>
+            <p class="tile-detail" data-bind="storage-detail">Consultando…</p>
+          </article>
+
+          <article class="tile">
+            <header class="tile-head">
+              <span class="card-icon tone-teal"><svg aria-hidden="true"><use href="#i-screen"/></svg></span>
+              <span class="chip chip-xs" data-bind="screen-chip">…</span>
+            </header>
+            <strong class="tile-value" data-bind="screen-value">–</strong>
+            <p class="tile-detail" data-bind="screen-detail">Consultando…</p>
+          </article>
+
+          <article class="tile">
+            <header class="tile-head">
+              <span class="card-icon"><svg aria-hidden="true"><use href="#i-network"/></svg></span>
+              <span class="chip chip-xs" data-bind="connection-chip">…</span>
+            </header>
+            <strong class="tile-value"><span data-bind="connection-value">–</span> <small data-bind="connection-unit"></small></strong>
+            <p class="tile-detail" data-bind="connection-detail">Consultando…</p>
+          </article>
+
+          <article class="tile">
+            <header class="tile-head">
+              <span class="card-icon tone-slate"><svg aria-hidden="true"><use href="#i-globe"/></svg></span>
+              <span class="chip chip-xs" data-bind="browser-chip">…</span>
+            </header>
+            <strong class="tile-value" data-bind="browser-value">–</strong>
+            <p class="tile-detail" data-bind="browser-detail">Consultando…</p>
+          </article>
+        </div>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-green"><svg aria-hidden="true"><use href="#i-shield"/></svg></span>
+              <h3>Honestidade em primeiro lugar</h3>
+            </div>
+          </header>
+          <p class="text">No celular, o sistema não deixa um site limpar a lixeira, liberar RAM de outros apps ou encerrar processos. Aqui você mede, entende e organiza o que é permitido.</p>
+          <button class="btn btn-ghost btn-block" type="button" data-goto="guide">Ver o que dá e o que não dá</button>
+        </article>
+      </section>
+
+      <!-- ============================ Internet ============================ -->
+      <section class="page" id="page-internet" data-page="internet" aria-labelledby="internet-title">
+        <div class="section-head between">
+          <h1 class="page-title" id="internet-title">Internet</h1>
+          <span class="hint">precisa de rede</span>
+        </div>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-blue"><svg aria-hidden="true"><use href="#i-network"/></svg></span>
+              <h3>Sua conexão agora</h3>
+            </div>
+            <span class="chip" data-bind="connection-chip">–</span>
+          </header>
+          <div class="stat-row">
+            <div class="stat"><span>Tipo</span><strong data-bind="conn-type">–</strong></div>
+            <div class="stat"><span>Velocidade</span><strong data-bind="conn-downlink">–</strong></div>
+            <div class="stat"><span>RTT</span><strong data-bind="conn-rtt">–</strong></div>
+            <div class="stat"><span>Economia de dados</span><strong data-bind="conn-savedata">–</strong></div>
+          </div>
+          <p class="note">Valores declarados por <code>navigator.connection</code> (Chrome/Android). No iPhone o navegador expõe menos.</p>
+          <div class="tips" id="conn-tips"></div>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
+              <h3>Teste de velocidade</h3>
+            </div>
+            <span class="chip">download real</span>
+          </header>
+          <div class="metric"><strong data-bind="speed-value">–</strong><span class="metric-unit">Mbps</span></div>
+          <div class="bar bar-lg"><span class="bar-fill" data-bar="speed"></span></div>
+          <p class="muted" data-bind="speed-detail">Baixa 10 MB de uma CDN pública para medir.</p>
+          <div class="actions">
+            <button class="btn btn-primary" id="speed-start" type="button">Testar download</button>
+            <button class="btn btn-ghost" id="speed-stop" type="button" hidden>Parar</button>
+          </div>
+          <p class="note">Usa ~10 MB de dados móveis. O resultado varia com Wi-Fi, operadora e servidor; não substitui um teste oficial.</p>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-teal"><svg aria-hidden="true"><use href="#i-activity"/></svg></span>
+              <h3>Latência e jitter</h3>
+            </div>
+            <span class="chip">5 amostras</span>
+          </header>
+          <div class="stat-row">
+            <div class="stat"><span>Média</span><strong data-bind="ping-avg">–</strong></div>
+            <div class="stat"><span>Mínimo</span><strong data-bind="ping-min">–</strong></div>
+            <div class="stat"><span>Máximo</span><strong data-bind="ping-max">–</strong></div>
+            <div class="stat"><span>Jitter</span><strong data-bind="ping-jitter">–</strong></div>
+          </div>
+          <div class="sample-bars" id="ping-samples" aria-label="Amostras de latência"></div>
+          <div class="actions">
+            <button class="btn btn-ghost" id="ping-start" type="button">Testar latência</button>
+          </div>
+          <p class="note">Requisições curtas até a Cloudflare. Jitter é a variação entre amostras: quanto menor, mais estável.</p>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-purple"><svg aria-hidden="true"><use href="#i-globe"/></svg></span>
+              <h3>Benchmark de DNS</h3>
+            </div>
+            <span class="chip">DoH · CORS</span>
+          </header>
+          <p class="text">Compara quanto cada resolvedor leva para responder consultas DNS reais via DNS over HTTPS.</p>
+          <div class="dns-rows">
+            <div class="dns-row">
+              <div class="dns-head"><strong>Cloudflare</strong><span class="dns-ip">1.1.1.1</span><span class="dns-time" data-bind="dns-cloudflare">–</span></div>
+              <div class="bar"><span class="bar-fill" data-bar="dns-cloudflare"></span></div>
+            </div>
+            <div class="dns-row">
+              <div class="dns-head"><strong>Google</strong><span class="dns-ip">8.8.8.8</span><span class="dns-time" data-bind="dns-google">–</span></div>
+              <div class="bar"><span class="bar-fill" data-bar="dns-google"></span></div>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn btn-ghost" id="dns-start" type="button">Medir DNS</button>
+          </div>
+          <p class="muted" data-bind="dns-detail">Ainda não medido. Barra cheia = 200 ms.</p>
+          <p class="note">Mede o tempo até o resolvedor, não a sua velocidade total. Um DNS rápido ajuda a abrir sites mais depressa.</p>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-amber"><svg aria-hidden="true"><use href="#i-trash"/></svg></span>
+              <h3>Manutenção do app</h3>
+            </div>
+            <span class="chip" data-bind="storage-chip">–</span>
+          </header>
+          <p class="text">Limpa apenas os caches deste PWA (Cache Storage + service worker). Nada de outros sites ou apps do sistema é tocado.</p>
+          <p class="muted" data-bind="app-storage-detail">–</p>
+          <div class="actions">
+            <button class="btn btn-danger" id="quick-clear" type="button">Limpar cache do app</button>
+            <button class="btn btn-ghost" id="quick-reload" type="button">Recarregar</button>
+          </div>
+        </article>
+
+        <p class="page-footnote">O que não dá aqui: limpar a lixeira do sistema, liberar RAM de outros apps ou encerrar processos. O navegador não tem essa permissão.</p>
+      </section>
+
+      <!-- ============================ Otimizar ============================ -->
+      <section class="page" id="page-tools" data-page="tools" aria-labelledby="tools-title">
+        <div class="section-head between">
+          <h1 class="page-title" id="tools-title">Otimizar</h1>
+          <span class="hint">o que é permitido</span>
+        </div>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-amber"><svg aria-hidden="true"><use href="#i-storage"/></svg></span>
+              <h3>Limpeza do app</h3>
+            </div>
+            <span class="chip">antes/depois</span>
+          </header>
+          <div class="stat-row">
+            <div class="stat"><span>Usado pelo app</span><strong data-bind="app-usage">–</strong></div>
+            <div class="stat"><span>Disponível na cota</span><strong data-bind="app-available">–</strong></div>
+          </div>
+          <div class="bar"><span class="bar-fill" data-bar="app-storage"></span></div>
+          <p class="muted" data-bind="app-storage-detail">–</p>
+          <div class="cleanup-result" id="cleanup-result" hidden></div>
+          <div class="actions">
+            <button class="btn btn-danger" id="cleanup-start" type="button">Limpar cache do app</button>
+            <button class="btn btn-ghost" id="cleanup-reload" type="button">Recarregar</button>
+          </div>
+          <p class="note">Medido com <code>navigator.storage.estimate()</code>. É o armazenamento deste app, não o disco inteiro do aparelho.</p>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-pink"><svg aria-hidden="true"><use href="#i-gpu"/></svg></span>
+              <h3>GPU · WebGL</h3>
+            </div>
+            <span class="chip" data-bind="gpu-chip">–</span>
+          </header>
+          <div class="gpu-wrap"><canvas id="gpu-canvas" width="640" height="360" aria-label="Demonstração WebGL"></canvas></div>
+          <div class="metric metric-sm"><strong data-bind="gpu-fps">–</strong><span class="metric-unit">FPS</span></div>
+          <p class="muted" data-bind="gpu-detail">Rode o benchmark (3 s) ou o stress contínuo.</p>
+          <div class="actions">
+            <button class="btn btn-primary" id="gpu-bench" type="button">Rodar benchmark</button>
+            <button class="btn btn-ghost" id="gpu-stress" type="button">Iniciar stress</button>
+            <button class="btn btn-danger" id="gpu-stop" type="button" hidden>Parar</button>
+          </div>
+          <p class="note">A GPU do celular é limitada pelo navegador: use o número para comparar antes/depois, não com um PC.</p>
+        </article>
+
+        <div class="section-head"><h2>Recursos do aparelho</h2></div>
+        <article class="card">
+          <div class="stat-row">
+            <div class="stat"><span>Bateria</span><strong><span data-bind="battery-level">–</span> · <span data-bind="battery-chip">–</span></strong></div>
+            <div class="stat"><span>Memória</span><strong data-bind="memory-value">–</strong></div>
+            <div class="stat"><span>Tela</span><strong data-bind="screen-value">–</strong></div>
+            <div class="stat"><span>Conexão</span><strong><span data-bind="connection-value">–</span> <span data-bind="connection-unit"></span></strong></div>
+          </div>
+          <p class="note">Somente leitura: nada aqui altera o aparelho.</p>
+        </article>
+
+        <p class="page-footnote">O que não dá aqui: mexer no registro, no antivírus do sistema ou na VPN do Windows. Só a versão PC faz isso.</p>
+      </section>
+
+      <!-- ============================ Guia ============================ -->
+      <section class="page" id="page-guide" data-page="guide" aria-labelledby="guide-title">
+        <div class="section-head between">
+          <h1 class="page-title" id="guide-title">Guia</h1>
+          <span class="hint">honesto</span>
+        </div>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-green"><svg aria-hidden="true"><use href="#i-shield"/></svg></span>
+              <h3>O que dá para fazer no celular</h3>
+            </div>
+            <span class="chip">sem milagre</span>
+          </header>
+          <div class="can-grid">
+            <div class="can-col can">
+              <h4>Dá para fazer</h4>
+              <ul>
+                <li>Ver bateria, memória, tela, armazenamento e conexão</li>
+                <li>Medir download, latência, jitter e DNS</li>
+                <li>Benchmark e stress de GPU WebGL</li>
+                <li>Limpar o cache do próprio app</li>
+                <li>Instalar como app e usar offline</li>
+              </ul>
+            </div>
+            <div class="can-col cannot">
+              <h4>Não dá (nem vou fingir)</h4>
+              <ul>
+                <li>Limpar a lixeira do sistema</li>
+                <li>Liberar RAM de outros apps</li>
+                <li>Encerrar processos</li>
+                <li>Mexer no Defender/antivírus</li>
+                <li>Configurar a VPN do Windows</li>
+                <li>Ler os jogos do Hydra local</li>
+                <li>Editar o registro</li>
+              </ul>
+            </div>
+          </div>
+          <p class="text">Sites e apps web rodam “na caixa” do navegador. Sem essa permissão, nenhum deles consegue mexer no sistema do aparelho — quem promete isso no celular está enganando você.</p>
+          <p class="note">A otimização de verdade (lixeira, RAM, processos, registro) roda na versão PC para Windows.</p>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon"><svg aria-hidden="true"><use href="#i-install"/></svg></span>
+              <h3>Instalar no celular</h3>
+            </div>
+            <span class="chip" data-bind="install-chip">PWA</span>
+          </header>
+          <p class="text">Depois do primeiro acesso ele abre em tela cheia e funciona offline.</p>
+          <div class="actions">
+            <button class="btn btn-primary" id="install-btn" type="button" hidden>Instalar app</button>
+          </div>
+          <p class="muted" id="install-state">O botão aparece quando o navegador oferece a instalação automática.</p>
+          <div class="steps">
+            <details open>
+              <summary>Android (Chrome)</summary>
+              <ol>
+                <li>Abra o menu <strong>⋮</strong> do Chrome.</li>
+                <li>Toque em <strong>Instalar app</strong> (ou “Adicionar à tela inicial”).</li>
+                <li>Confirme em <strong>Instalar</strong>.</li>
+              </ol>
+            </details>
+            <details>
+              <summary>iPhone (Safari)</summary>
+              <ol>
+                <li>Toque em <strong>Compartilhar</strong> (quadrado com a seta para cima).</li>
+                <li>Escolha <strong>Adicionar à Tela de Início</strong>.</li>
+                <li>Confirme em <strong>Adicionar</strong>.</li>
+              </ol>
+            </details>
+          </div>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div class="card-title">
+              <span class="card-icon tone-blue"><svg aria-hidden="true"><use href="#i-globe"/></svg></span>
+              <h3>Links úteis</h3>
+            </div>
+          </header>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/davsteam14re-code/openoptimizer/releases/latest" target="_blank" rel="noopener">Baixar versão PC</a>
+            <button class="btn btn-ghost" id="settings-link" type="button">Configurações do sistema</button>
+            <a class="btn btn-ghost" href="https://github.com/davsteam14re-code/openoptimizer" target="_blank" rel="noopener">GitHub do projeto</a>
+          </div>
+          <div class="settings-help" id="settings-help" hidden>
+            <p><strong>Android:</strong> Ajustes → Armazenamento (ou Bateria e desempenho).</p>
+            <p><strong>iPhone:</strong> Ajustes → Geral → Armazenamento do iPhone.</p>
+            <p>O navegador não deixa um site abrir os Ajustes sozinho.</p>
+          </div>
+        </article>
+
+        <div class="section-head"><h2>Sobre</h2></div>
+        <article class="card">
+          <div class="brand-inline">
+            <div class="brand-logo small" aria-hidden="true">ON</div>
+            <div><strong>OpenOptimizer Mobile</strong><span>v1.0.0 · PWA offline-first</span></div>
+          </div>
+          <p class="dedication-line">Criador: <strong>Davi Nunes Oliveira</strong></p>
+          <p class="dedication">Eu fiz esse app para meus amigos Vittor, Davi, João e Luís 👍</p>
+          <p class="note" id="sw-state">Preparando o modo offline…</p>
+          <p class="note">Feito com HTML, CSS e JS puros. Sem frameworks e sem coleta de dados.</p>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <nav class="tabbar" aria-label="Navegação principal">
+    <button class="tab active" type="button" data-goto="home">
+      <svg aria-hidden="true"><use href="#i-gauge"/></svg><span>Início</span>
+    </button>
+    <button class="tab" type="button" data-goto="internet">
+      <svg aria-hidden="true"><use href="#i-network"/></svg><span>Internet</span>
+    </button>
+    <button class="tab" type="button" data-goto="tools">
+      <svg aria-hidden="true"><use href="#i-bolt"/></svg><span>Otimizar</span>
+    </button>
+    <button class="tab" type="button" data-goto="guide">
+      <svg aria-hidden="true"><use href="#i-shield"/></svg><span>Guia</span>
+    </button>
+  </nav>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

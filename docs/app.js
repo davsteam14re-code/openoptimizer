@@ -1,0 +1,1186 @@
+/* OpenOptimizer Mobile - lógica do PWA (HTML/CSS/JS puros) */
+'use strict';
+
+(() => {
+  // ------------------------------------------------------------------ helpers
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const locale = 'pt-BR';
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  const bind = (name, text) => {
+    $$(`[data-bind="${name}"]`).forEach((el) => { el.textContent = text; });
+  };
+
+  const setBar = (name, percent, tone = '') => {
+    $$(`[data-bar="${name}"]`).forEach((el) => {
+      el.style.width = `${clamp(percent, 0, 100)}%`;
+      el.classList.toggle('warn', tone === 'warn');
+      el.classList.toggle('crit', tone === 'crit');
+    });
+  };
+
+  const formatNumber = (value, digits = 0) => Number(value).toLocaleString(locale, { maximumFractionDigits: digits });
+
+  const formatBytes = (bytes) => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const index = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+    const value = bytes / 1024 ** index;
+    return `${value.toLocaleString(locale, { maximumFractionDigits: value >= 10 || index === 0 ? 0 : 1 })} ${units[index]}`;
+  };
+
+  const formatDuration = (seconds) => {
+    if (!Number.isFinite(seconds) || seconds <= 0) return '';
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.round((seconds % 3600) / 60);
+    return hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`;
+  };
+
+  const errorText = (error) => (error && error.message ? error.message : String(error));
+
+  const timeoutSignal = () => {
+    try {
+      return AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const makeIcon = (id) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#${id}`);
+    svg.append(use);
+    return svg;
+  };
+
+  const toast = (message) => {
+    const region = $('#toasts');
+    if (!region) return;
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    el.textContent = message;
+    region.append(el);
+    window.setTimeout(() => {
+      el.classList.add('leaving');
+      window.setTimeout(() => el.remove(), 260);
+    }, 3800);
+  };
+
+  // ------------------------------------------------------------------ estado
+  const state = {
+    battery: { level: null, charging: null },
+    memoryGb: null,
+    storage: { usage: null, quota: null },
+    connection: { available: false, effectiveType: null, downlink: null, rtt: null, saveData: null, type: null },
+    speedMbps: null,
+    ping: null,
+    dns: null,
+    gpuFps: null,
+  };
+
+  const speedState = { controller: null };
+  const gpuState = { ctx: null, mode: 'idle', raf: 0, frames: 0, lastFrames: 0, lastUi: 0, started: 0 };
+  let deferredPrompt = null;
+  let clearing = false;
+
+  // ------------------------------------------------------------------ online
+  function renderOnlineStatus() {
+    const online = navigator.onLine;
+    const status = $('#net-status');
+    if (status) status.classList.toggle('offline', !online);
+    bind('net-status-text', online ? 'Online' : 'Offline');
+  }
+
+  // ------------------------------------------------------------------ bateria
+  async function initBattery() {
+    if (typeof navigator.getBattery !== 'function') {
+      bind('battery-chip', 'indisponível');
+      bind('battery-level', '–');
+      bind('battery-detail', 'Este navegador não expõe a bateria (comum no iPhone e no Firefox).');
+      renderScore();
+      return;
+    }
+    try {
+      const battery = await navigator.getBattery();
+      const render = () => {
+        const level = Math.round(battery.level * 100);
+        state.battery = { level, charging: battery.charging };
+        bind('battery-level', `${level}%`);
+        bind('battery-chip', battery.charging ? 'carregando' : 'na bateria');
+        setBar('battery', level, battery.charging ? '' : level <= 15 ? 'crit' : level <= 30 ? 'warn' : '');
+        const parts = [];
+        if (battery.charging) {
+          parts.push('Conectado à energia.');
+          const time = formatDuration(battery.chargingTime);
+          if (time) parts.push(`Cheia em ≈ ${time}.`);
+        } else {
+          const time = formatDuration(battery.dischargingTime);
+          parts.push(time ? `≈ ${time} restantes (estimativa).` : 'Estimativa de descarga indisponível.');
+        }
+        bind('battery-detail', parts.join(' '));
+        renderScore();
+      };
+      render();
+      ['levelchange', 'chargingchange', 'chargingtimechange', 'dischargingtimechange']
+        .forEach((eventName) => battery.addEventListener(eventName, render));
+    } catch {
+      bind('battery-chip', 'indisponível');
+      bind('battery-detail', 'O navegador não liberou a leitura da bateria.');
+    }
+  }
+
+  // ------------------------------------------------------------------ memória
+  function renderMemory() {
+    const gb = navigator.deviceMemory;
+    if (typeof gb === 'number' && gb > 0) {
+      state.memoryGb = gb;
+      bind('memory-value', `${formatNumber(gb)} GB`);
+      bind('memory-chip', 'aprox.');
+      bind('memory-detail', 'RAM aproximada informada pelo navegador (arredondada e limitada a 8 GB por privacidade).');
+    } else {
+      bind('memory-value', '–');
+      bind('memory-chip', 'indisponível');
+      bind('memory-detail', 'Este navegador não informa a memória (comum no iPhone e no Firefox).');
+    }
+    renderScore();
+  }
+
+  // ------------------------------------------------------------------ armazenamento
+  async function estimateStorage() {
+    if (!navigator.storage || typeof navigator.storage.estimate !== 'function') return { usage: 0, quota: 0 };
+    try {
+      const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+      return { usage, quota };
+    } catch {
+      return { usage: 0, quota: 0 };
+    }
+  }
+
+  async function refreshStorage() {
+    if (!navigator.storage || typeof navigator.storage.estimate !== 'function') {
+      bind('storage-chip', 'indisponível');
+      bind('storage-value', '–');
+      bind('storage-detail', 'Este navegador não informa o armazenamento do site.');
+      bind('app-usage', '–');
+      bind('app-available', '–');
+      bind('app-storage-detail', 'Cota de armazenamento não exposta.');
+      return;
+    }
+    const { usage, quota } = await estimateStorage();
+    state.storage = { usage, quota };
+    const available = Math.max(quota - usage, 0);
+    const percent = quota > 0 ? (usage / quota) * 100 : 0;
+    const tone = percent >= 90 ? 'crit' : percent >= 70 ? 'warn' : '';
+    bind('storage-value', formatBytes(usage));
+    bind('storage-chip', quota ? `${Math.round(percent)}% da cota` : '–');
+    bind('storage-detail', quota
+      ? `Disponível: ${formatBytes(available)} de ${formatBytes(quota)}.`
+      : 'Cota não informada.');
+    setBar('storage', percent, tone);
+    bind('app-usage', formatBytes(usage));
+    bind('app-available', formatBytes(available));
+    bind('app-storage-detail', quota
+      ? `O navegador reserva ${formatBytes(quota)} para este app; ${formatBytes(available)} estão livres.`
+      : 'Cota indisponível.');
+    setBar('app-storage', percent, tone);
+    renderScore();
+  }
+
+  // ------------------------------------------------------------------ tela
+  function renderScreen() {
+    const dpr = window.devicePixelRatio || 1;
+    const width = window.screen.width;
+    const height = window.screen.height;
+    const orientation = (window.screen.orientation && window.screen.orientation.type) || (width > height ? 'landscape' : 'portrait');
+    bind('screen-value', `${width}×${height}`);
+    bind('screen-chip', orientation.includes('landscape') ? 'paisagem' : 'retrato');
+    bind('screen-detail', `DPR ${formatNumber(dpr, 2)} · ${Math.round(width * dpr)}×${Math.round(height * dpr)} px físicos · janela ${window.innerWidth}×${window.innerHeight}`);
+  }
+
+  // ------------------------------------------------------------------ conexão
+  function getConnection() {
+    return navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+  }
+
+  function renderConnection() {
+    const conn = getConnection();
+    if (!conn) {
+      state.connection = { available: false, effectiveType: null, downlink: null, rtt: null, saveData: null, type: null };
+      bind('connection-chip', navigator.onLine ? 'online' : 'offline');
+      bind('connection-value', '–');
+      bind('connection-unit', '');
+      bind('connection-detail', 'Detalhes da conexão não expostos neste navegador.');
+      bind('conn-type', 'não exposto');
+      bind('conn-downlink', '–');
+      bind('conn-rtt', '–');
+      bind('conn-savedata', '–');
+      renderScore();
+      renderConnectionTips();
+      return;
+    }
+    const effectiveType = conn.effectiveType || null;
+    const downlink = typeof conn.downlink === 'number' ? conn.downlink : null;
+    const rtt = typeof conn.rtt === 'number' ? conn.rtt : null;
+    const saveData = typeof conn.saveData === 'boolean' ? conn.saveData : null;
+    state.connection = { available: true, effectiveType, downlink, rtt, saveData, type: conn.type || null };
+    const labels = { 'slow-2g': 'muito lenta', '2g': '2G', '3g': '3G', '4g': '4G' };
+    bind('connection-chip', labels[effectiveType] || (navigator.onLine ? 'online' : 'offline'));
+    bind('connection-value', downlink ? formatNumber(downlink, 1) : '–');
+    bind('connection-unit', downlink ? 'Mbps' : '');
+    bind('connection-detail', [
+      effectiveType ? `Tipo ${String(effectiveType).toUpperCase()}` : null,
+      rtt != null ? `RTT ~${rtt} ms` : null,
+    ].filter(Boolean).join(' · ') || 'Sem detalhes adicionais.');
+    bind('conn-type', conn.type || effectiveType || 'não exposto');
+    bind('conn-downlink', downlink ? `${formatNumber(downlink, 1)} Mbps` : '–');
+    bind('conn-rtt', rtt != null ? `${rtt} ms` : '–');
+    bind('conn-savedata', saveData ? 'ativada' : 'desativada');
+    renderScore();
+    renderConnectionTips();
+  }
+
+  function renderConnectionTips() {
+    const container = $('#conn-tips');
+    if (!container) return;
+    const conn = getConnection();
+    const tips = [];
+
+    if (!navigator.onLine) {
+      tips.push({ tone: 'bad', icon: 'i-warning', text: 'Sem internet agora. O app continua funcionando offline; os testes de rede precisam de conexão.' });
+    } else {
+      if (conn && ['slow-2g', '2g'].includes(conn.effectiveType)) {
+        tips.push({ tone: 'bad', icon: 'i-warning', text: 'Conexão muito lenta. Testes grandes podem falhar; tente perto do roteador.' });
+      } else if (conn && conn.effectiveType === '3g') {
+        tips.push({ tone: 'warn', icon: 'i-warning', text: 'Conexão 3G/instável: o teste de download pode demorar.' });
+      }
+      if (conn && typeof conn.rtt === 'number' && conn.rtt >= 300) {
+        tips.push({ tone: 'warn', icon: 'i-info', text: `Latência alta (RTT ~${conn.rtt} ms). Perto do roteador ou em outra rede deve melhorar.` });
+      }
+      if (conn && conn.downlink && conn.downlink < 1.5) {
+        tips.push({ tone: 'warn', icon: 'i-info', text: 'Velocidade estimada baixa. Um teste de download mostra o valor real.' });
+      }
+      if (conn && conn.saveData) {
+        tips.push({ tone: 'warn', icon: 'i-info', text: 'Economia de dados ligada no navegador: algumas imagens e recursos podem vir reduzidos.' });
+      }
+      if (state.ping && state.ping.avg > 150) {
+        tips.push({ tone: 'warn', icon: 'i-activity', text: `Latência medida alta (${Math.round(state.ping.avg)} ms). Para jogos on-line isso pesa.` });
+      }
+      if (state.ping && state.ping.jitter > 60) {
+        tips.push({ tone: 'warn', icon: 'i-activity', text: `Jitter alto (${Math.round(state.ping.jitter)} ms): a conexão oscila entre as amostras.` });
+      }
+      if (state.speedMbps != null && state.speedMbps < 5) {
+        tips.push({ tone: 'warn', icon: 'i-bolt', text: `Download medido abaixo de 5 Mbps (${formatNumber(state.speedMbps, 1)} Mbps). Vídeos e atualizações vão sofrer.` });
+      }
+      if (state.dns) {
+        const entries = Object.entries(state.dns).filter(([, value]) => value);
+        const best = entries.sort((a, b) => a[1].avg - b[1].avg)[0];
+        if (best && best[1].avg > 120) {
+          tips.push({ tone: 'warn', icon: 'i-globe', text: 'DNS lento (> 120 ms). Trocar o DNS nos Ajustes do aparelho costuma acelerar a navegação.' });
+        }
+      }
+      if (!tips.length) {
+        tips.push({ tone: 'ok', icon: 'i-check', text: 'Nada preocupante por aqui. Rode os testes acima para medir de verdade.' });
+      }
+    }
+
+    container.innerHTML = '';
+    tips.forEach((tip) => {
+      const el = document.createElement('div');
+      el.className = `tip ${tip.tone}`;
+      el.append(makeIcon(tip.icon));
+      const span = document.createElement('span');
+      span.textContent = tip.text;
+      el.append(span);
+      container.append(el);
+    });
+  }
+
+  // ------------------------------------------------------------------ navegador
+  function detectBrowser() {
+    const ua = navigator.userAgent;
+    const tests = [
+      ['Edge', /Edg(?:e|A|iOS)?\/(\d+)/],
+      ['Samsung Internet', /SamsungBrowser\/(\d+)/],
+      ['Opera', /OPR\/(\d+)/],
+      ['Firefox', /Firefox\/(\d+)/],
+      ['Chrome', /Chrome\/(\d+)/],
+      ['Safari', /Version\/(\d+)[\d.]*.*Safari/],
+    ];
+    for (const [name, pattern] of tests) {
+      const match = ua.match(pattern);
+      if (match) return { name, version: match[1] };
+    }
+    return { name: 'Navegador', version: '' };
+  }
+
+  function detectPlatform() {
+    const ua = navigator.userAgent;
+    if (/iPhone|iPod/.test(ua)) return 'iPhone';
+    if (/iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'iPad';
+    if (/Android/.test(ua)) return 'Android';
+    if (/Windows/.test(ua)) return 'Windows';
+    if (/CrOS/.test(ua)) return 'ChromeOS';
+    if (/Macintosh|Mac OS X/.test(ua)) return 'macOS';
+    if (/Linux/.test(ua)) return 'Linux';
+    return navigator.platform || 'Desconhecido';
+  }
+
+  function isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  }
+
+  function renderBrowser() {
+    const browser = detectBrowser();
+    bind('browser-value', browser.name);
+    bind('browser-chip', detectPlatform());
+    bind('browser-detail', `${browser.name}${browser.version ? ` ${browser.version}` : ''} · ${navigator.language || '–'} · ${isStandalone() ? 'instalado como app' : 'aba do navegador'}`);
+  }
+
+  // ------------------------------------------------------------------ pontuação
+  function getScoreAxes() {
+    const axes = [];
+
+    // Rede
+    let netValue = null;
+    let netDetail = 'sem dados';
+    if (state.speedMbps != null) {
+      netValue = clamp(Math.round(Math.sqrt(state.speedMbps / 100) * 100), 0, 100);
+      netDetail = `${formatNumber(state.speedMbps, 1)} Mbps medidos`;
+    } else if (state.connection.downlink) {
+      netValue = clamp(Math.round(Math.sqrt(state.connection.downlink / 50) * 100), 0, 100);
+      netDetail = `~${formatNumber(state.connection.downlink, 1)} Mbps estimados`;
+    } else if (state.connection.effectiveType) {
+      const fallback = { 'slow-2g': 8, '2g': 20, '3g': 45, '4g': 75 }[state.connection.effectiveType];
+      netValue = fallback == null ? 40 : fallback;
+      netDetail = `conexão ${String(state.connection.effectiveType).toUpperCase()} estimada`;
+    } else if (navigator.onLine) {
+      netValue = 50;
+      netDetail = 'sem medição ainda';
+    } else {
+      netValue = 0;
+      netDetail = 'offline';
+    }
+    axes.push({ key: 'net', label: 'Rede', value: netValue, detail: netDetail });
+
+    // Bateria
+    if (state.battery.level != null) {
+      const value = state.battery.charging ? Math.max(state.battery.level, 90) : state.battery.level;
+      axes.push({ key: 'battery', label: 'Bateria', value, detail: `${state.battery.level}%${state.battery.charging ? ' · carregando' : ''}` });
+    } else {
+      axes.push({ key: 'battery', label: 'Bateria', value: null, detail: 'não exposta' });
+    }
+
+    // Armazenamento
+    if (state.storage.quota) {
+      const free = Math.max(state.storage.quota - state.storage.usage, 0);
+      axes.push({ key: 'storage', label: 'Espaço', value: Math.round((free / state.storage.quota) * 100), detail: `${formatBytes(free)} livres na cota` });
+    } else {
+      axes.push({ key: 'storage', label: 'Espaço', value: null, detail: 'não exposto' });
+    }
+
+    // GPU
+    if (state.gpuFps != null) {
+      axes.push({ key: 'gpu', label: 'GPU', value: clamp(Math.round((state.gpuFps / 60) * 100), 0, 100), detail: `${formatNumber(state.gpuFps)} FPS no WebGL` });
+    } else {
+      axes.push({ key: 'gpu', label: 'GPU', value: null, detail: 'rode o benchmark' });
+    }
+
+    return axes;
+  }
+
+  function renderScoreAxes(axes) {
+    const container = $('#score-axes');
+    if (!container) return;
+    container.innerHTML = '';
+    axes.forEach((axis) => {
+      const row = document.createElement('div');
+      row.className = 'axis-row';
+
+      const head = document.createElement('div');
+      head.className = 'axis-head';
+      const label = document.createElement('span');
+      label.textContent = axis.label;
+      const value = document.createElement('strong');
+      value.textContent = axis.value == null ? '–' : String(axis.value);
+      if (axis.value != null) value.className = axis.value >= 70 ? 'green' : axis.value >= 45 ? 'amber' : 'red';
+      head.append(label, value);
+
+      const bar = document.createElement('div');
+      bar.className = 'axis-bar';
+      const fill = document.createElement('span');
+      if (axis.value != null) fill.className = axis.value >= 70 ? 'green' : axis.value >= 45 ? 'amber' : 'red';
+      fill.style.width = `${axis.value == null ? 0 : axis.value}%`;
+      bar.append(fill);
+
+      const detail = document.createElement('div');
+      detail.className = 'axis-detail';
+      detail.textContent = axis.detail;
+
+      row.append(head, bar, detail);
+      container.append(row);
+    });
+  }
+
+  function renderRadar(axes) {
+    const canvas = $('#radar');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 20) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = rect.width;
+    const height = rect.height || 230;
+    const pixelWidth = Math.round(width * dpr);
+    const pixelHeight = Math.round(height * dpr);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const cx = width / 2;
+    const cy = height / 2 + 4;
+    const radius = Math.max(20, Math.min(width, height) / 2 - 46);
+    const count = axes.length;
+    const angleFor = (index) => -Math.PI / 2 + (index * 2 * Math.PI) / count;
+    const pointFor = (index, ratio) => {
+      const angle = angleFor(index);
+      return [cx + Math.cos(angle) * radius * ratio, cy + Math.sin(angle) * radius * ratio];
+    };
+
+    // grade
+    for (let ring = 1; ring <= 4; ring += 1) {
+      ctx.beginPath();
+      for (let i = 0; i < count; i += 1) {
+        const [x, y] = pointFor(i, ring / 4);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // eixos
+    for (let i = 0; i < count; i += 1) {
+      const [x, y] = pointFor(i, 1);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(x, y);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.stroke();
+    }
+
+    // polígono
+    ctx.beginPath();
+    axes.forEach((axis, i) => {
+      const ratio = (axis.value == null ? 0 : axis.value) / 100;
+      const [x, y] = pointFor(i, ratio);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    const gradient = ctx.createLinearGradient(0, cy - radius, 0, cy + radius);
+    gradient.addColorStop(0, 'rgba(244, 63, 94, 0.32)');
+    gradient.addColorStop(1, 'rgba(190, 18, 60, 0.18)');
+    ctx.fillStyle = gradient;
+    ctx.fill();
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // pontos
+    axes.forEach((axis, i) => {
+      const ratio = (axis.value == null ? 0 : axis.value) / 100;
+      const [x, y] = pointFor(i, ratio);
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fill();
+    });
+
+    // rótulos
+    ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(139, 149, 167, 0.95)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    axes.forEach((axis, i) => {
+      const angle = angleFor(i);
+      ctx.fillText(axis.label, cx + Math.cos(angle) * (radius + 24), cy + Math.sin(angle) * (radius + 18));
+    });
+  }
+
+  function renderScore() {
+    const axes = getScoreAxes();
+    const measured = axes.filter((axis) => axis.value != null);
+    const score = measured.length
+      ? Math.round(measured.reduce((sum, axis) => sum + axis.value, 0) / measured.length)
+      : 0;
+
+    bind('score-value', String(score));
+    bind('score-chip', `${score}/100`);
+    bind('score-grade', score >= 85 ? 'Excelente' : score >= 70 ? 'Bom' : score >= 50 ? 'Regular' : 'Atenção');
+    bind('score-detail', measured.length < axes.length
+      ? `${axes.length - measured.length} área(s) sem medição. Rode os testes de internet e GPU.`
+      : 'Todas as áreas medidas.');
+
+    const ring = $('#score-ring-value');
+    if (ring) {
+      ring.style.strokeDashoffset = String(326.73 * (1 - score / 100));
+      ring.classList.toggle('warn', score < 70 && score >= 45);
+      ring.classList.toggle('crit', score < 45);
+    }
+
+    renderScoreAxes(axes);
+    renderRadar(axes);
+  }
+
+  // ------------------------------------------------------------------ velocidade
+  async function runSpeedTest() {
+    if (speedState.controller) return;
+    const controller = new AbortController();
+    speedState.controller = controller;
+    const startButton = $('#speed-start');
+    const stopButton = $('#speed-stop');
+    if (startButton) startButton.disabled = true;
+    if (stopButton) stopButton.hidden = false;
+    bind('speed-value', '–');
+    bind('speed-detail', 'Baixando ~10 MB da CDN da Cloudflare…');
+    setBar('speed', 0);
+
+    const started = performance.now();
+    let received = 0;
+    let total = 10_000_000;
+    let lastTime = started;
+    let lastBytes = 0;
+
+    try {
+      const response = await fetch(`https://speed.cloudflare.com/__down?bytes=${total}&t=${Date.now()}`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      total = Number(response.headers.get('content-length')) || total;
+
+      if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          received += value.byteLength;
+          const now = performance.now();
+          if (now - lastTime >= 250) {
+            const instantMbps = ((received - lastBytes) * 8) / ((now - lastTime) / 1000) / 1e6;
+            bind('speed-value', formatNumber(instantMbps, 1));
+            bind('speed-detail', `${formatBytes(received)} de ${formatBytes(total)} · ${formatNumber(instantMbps, 1)} Mbps agora`);
+            setBar('speed', (received / total) * 100);
+            lastTime = now;
+            lastBytes = received;
+          }
+        }
+      } else {
+        const buffer = await response.arrayBuffer();
+        received = buffer.byteLength;
+      }
+
+      const seconds = (performance.now() - started) / 1000;
+      const mbps = seconds > 0 ? (received * 8) / seconds / 1e6 : 0;
+      state.speedMbps = mbps;
+      bind('speed-value', formatNumber(mbps, 1));
+      bind('speed-detail', `${formatBytes(received)} em ${formatNumber(seconds, 1)} s. Resultado: ${formatNumber(mbps, 1)} Mbps.`);
+      setBar('speed', 100);
+      renderScore();
+      renderConnectionTips();
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        bind('speed-detail', `Teste cancelado após ${formatBytes(received)}.`);
+      } else {
+        bind('speed-detail', `Falhou (${errorText(error)}). Verifique a conexão e tente de novo.`);
+        setBar('speed', 0);
+      }
+    } finally {
+      speedState.controller = null;
+      if (startButton) startButton.disabled = false;
+      if (stopButton) stopButton.hidden = true;
+    }
+  }
+
+  // ------------------------------------------------------------------ latência
+  function renderPingSamples(samples) {
+    const container = $('#ping-samples');
+    if (!container) return;
+    container.innerHTML = '';
+    const max = Math.max(...samples, 1);
+    samples.forEach((value, index) => {
+      const item = document.createElement('div');
+      item.className = 'sample-bar';
+      const visual = document.createElement('span');
+      visual.className = 'bar-visual';
+      visual.style.height = `${Math.max(3, Math.round((value / max) * 39))}px`;
+      visual.title = `Amostra ${index + 1}: ${Math.round(value)} ms`;
+      const label = document.createElement('small');
+      label.textContent = Math.round(value);
+      item.append(visual, label);
+      container.append(item);
+    });
+  }
+
+  async function runLatencyTest() {
+    const button = $('#ping-start');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    bind('ping-avg', '–');
+    bind('ping-min', '–');
+    bind('ping-max', '–');
+    bind('ping-jitter', '–');
+    renderPingSamples([]);
+
+    const base = 'https://speed.cloudflare.com/__down?bytes=1000&t=';
+    const samples = [];
+    let useHead = true;
+
+    try {
+      const probe = await fetch(`${base}warmup-${Date.now()}`, { method: 'HEAD', cache: 'no-store', signal: timeoutSignal() });
+      useHead = probe.ok;
+    } catch {
+      useHead = false;
+    }
+
+    for (let index = 0; index < 5; index += 1) {
+      const url = `${base}${Date.now()}-${index}`;
+      const started = performance.now();
+      try {
+        const response = await fetch(url, useHead
+          ? { method: 'HEAD', cache: 'no-store', signal: timeoutSignal() }
+          : { cache: 'no-store', signal: timeoutSignal() });
+        if (!useHead) await response.arrayBuffer();
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        samples.push(performance.now() - started);
+      } catch {
+        // amostra perdida: segue com as demais
+      }
+      renderPingSamples(samples);
+      if (samples.length) {
+        const runningAvg = samples.reduce((a, b) => a + b, 0) / samples.length;
+        bind('ping-avg', `${Math.round(runningAvg)} ms`);
+      }
+    }
+
+    if (samples.length) {
+      const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
+      const min = Math.min(...samples);
+      const max = Math.max(...samples);
+      const jitter = samples.length > 1
+        ? samples.slice(1).reduce((acc, value, i) => acc + Math.abs(value - samples[i]), 0) / (samples.length - 1)
+        : 0;
+      state.ping = { avg, min, max, jitter };
+      bind('ping-avg', `${Math.round(avg)} ms`);
+      bind('ping-min', `${Math.round(min)} ms`);
+      bind('ping-max', `${Math.round(max)} ms`);
+      bind('ping-jitter', `${Math.round(jitter)} ms`);
+      renderScore();
+      renderConnectionTips();
+    } else {
+      bind('ping-avg', 'falhou');
+      toast('Não foi possível medir a latência. Verifique a conexão.');
+    }
+
+    button.disabled = false;
+  }
+
+  // ------------------------------------------------------------------ DNS
+  const DNS_SERVERS = [
+    {
+      id: 'cloudflare',
+      label: 'Cloudflare',
+      url: (name) => `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=A`,
+      headers: { accept: 'application/dns-json' },
+    },
+    {
+      id: 'google',
+      label: 'Google',
+      url: (name) => `https://dns.google/resolve?name=${encodeURIComponent(name)}&type=A`,
+      headers: {},
+    },
+  ];
+  const DNS_NAMES = ['example.com', 'wikipedia.org', 'github.com', 'mozilla.org', 'openai.com'];
+
+  function renderDnsResult(id, result) {
+    if (!result) {
+      bind(`dns-${id}`, 'falhou');
+      setBar(`dns-${id}`, 0);
+      return;
+    }
+    bind(`dns-${id}`, `${Math.round(result.avg)} ms`);
+    setBar(`dns-${id}`, Math.min((result.avg / 200) * 100, 100), result.avg > 120 ? 'warn' : '');
+  }
+
+  async function runDnsBenchmark() {
+    const button = $('#dns-start');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    bind('dns-detail', 'Consultando os resolvedores…');
+    DNS_SERVERS.forEach((server) => {
+      bind(`dns-${server.id}`, '…');
+      setBar(`dns-${server.id}`, 0);
+    });
+
+    const results = {};
+    for (const server of DNS_SERVERS) {
+      const times = [];
+      try {
+        // aquecimento: abre TLS/conexão sem contar no tempo
+        await fetch(server.url('example.org'), { cache: 'no-store', headers: server.headers, signal: timeoutSignal() });
+        for (const name of DNS_NAMES) {
+          const started = performance.now();
+          const response = await fetch(server.url(name), { cache: 'no-store', headers: server.headers, signal: timeoutSignal() });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          await response.json();
+          times.push(performance.now() - started);
+        }
+        results[server.id] = {
+          avg: times.reduce((a, b) => a + b, 0) / times.length,
+          min: Math.min(...times),
+        };
+      } catch (error) {
+        results[server.id] = null;
+        console.warn(`DNS ${server.label} falhou:`, error);
+      }
+      renderDnsResult(server.id, results[server.id]);
+    }
+
+    state.dns = results;
+    const ok = Object.entries(results).filter(([, value]) => value);
+    if (ok.length) {
+      const summary = ok.map(([id, value]) => {
+        const server = DNS_SERVERS.find((item) => item.id === id);
+        return `${server.label}: ${Math.round(value.avg)} ms`;
+      }).join(' · ');
+      const fastest = [...ok].sort((a, b) => a[1].avg - b[1].avg)[0];
+      const server = DNS_SERVERS.find((item) => item.id === fastest[0]);
+      bind('dns-detail', `${summary}. Mais rápido: ${server.label}.`);
+    } else {
+      bind('dns-detail', 'Nenhum resolvedor respondeu. Pode ser CORS bloqueado ou falta de internet.');
+    }
+    renderConnectionTips();
+    button.disabled = false;
+  }
+
+  // ------------------------------------------------------------------ limpeza
+  async function clearAppCache() {
+    if (clearing) return;
+    clearing = true;
+    const before = await estimateStorage();
+    let removedCaches = 0;
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+        removedCaches = keys.length;
+      }
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(registrations.map((registration) => registration.unregister()));
+      }
+    } catch (error) {
+      toast(`Limpeza parcial: ${errorText(error)}`);
+    }
+    const after = await estimateStorage();
+    const result = $('#cleanup-result');
+    if (result) {
+      result.hidden = false;
+      result.textContent = `Antes: ${formatBytes(before.usage)} → depois: ${formatBytes(after.usage)} (${removedCaches} cache(s) removido(s)). Recarregue para reinstalar o modo offline.`;
+    }
+    toast('Cache do app limpo. O modo offline volta ao recarregar.');
+    await refreshStorage();
+    clearing = false;
+  }
+
+  // ------------------------------------------------------------------ GPU
+  const GPU_VERTEX = `
+attribute vec2 a_pos;
+void main() {
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+  const GPU_FRAGMENT = `
+precision highp float;
+uniform vec2 u_res;
+uniform float u_time;
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2.0 - u_res) / min(u_res.x, u_res.y);
+  vec2 z = p;
+  float acc = 0.0;
+  for (int i = 0; i < 48; i++) {
+    z = abs(z) / clamp(dot(z, z), 0.05, 4.0) - vec2(0.63, 0.42);
+    z = clamp(z, -8.0, 8.0);
+    acc += sin(z.x * 3.0 + u_time) * cos(z.y * 2.0 - u_time);
+  }
+  float glow = 0.5 + 0.5 * sin(acc * 0.15 + u_time);
+  vec3 color = vec3(0.55 + 0.45 * glow, 0.05 + 0.08 * glow, 0.10 + 0.16 * glow);
+  gl_FragColor = vec4(color, 1.0);
+}`;
+
+  function createGpuProgram(gl) {
+    const compile = (type, source) => {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        console.warn('Shader falhou:', gl.getShaderInfoLog(shader));
+        gl.deleteShader(shader);
+        return null;
+      }
+      return shader;
+    };
+    const vertex = compile(gl.VERTEX_SHADER, GPU_VERTEX);
+    const fragment = compile(gl.FRAGMENT_SHADER, GPU_FRAGMENT);
+    if (!vertex || !fragment) return null;
+    const program = gl.createProgram();
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.warn('Link do programa falhou:', gl.getProgramInfoLog(program));
+      return null;
+    }
+    return program;
+  }
+
+  function initGpuContext() {
+    const canvas = $('#gpu-canvas');
+    if (!canvas) return null;
+    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+      || canvas.getContext('experimental-webgl');
+    if (!gl) {
+      bind('gpu-chip', 'indisponível');
+      bind('gpu-detail', 'Este navegador não tem WebGL. Sem benchmark de GPU por aqui.');
+      return null;
+    }
+    const program = createGpuProgram(gl);
+    if (!program) {
+      bind('gpu-chip', 'erro');
+      bind('gpu-detail', 'O shader do benchmark não compilou neste aparelho.');
+      return null;
+    }
+    gl.useProgram(program);
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const aPos = gl.getAttribLocation(program, 'a_pos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    let renderer = '';
+    try {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      if (ext) renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '';
+    } catch {
+      renderer = '';
+    }
+    if (renderer) bind('gpu-detail', `GPU: ${renderer}`);
+    bind('gpu-chip', 'WebGL pronto');
+    return {
+      canvas,
+      gl,
+      program,
+      uRes: gl.getUniformLocation(program, 'u_res'),
+      uTime: gl.getUniformLocation(program, 'u_time'),
+    };
+  }
+
+  function resizeGpuCanvas(ctx, stress) {
+    const rect = ctx.canvas.getBoundingClientRect();
+    if (rect.width < 2) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, stress ? 2 : 1);
+    const width = Math.max(1, Math.round(rect.width * dpr));
+    const height = Math.max(1, Math.round(rect.height * dpr));
+    if (ctx.canvas.width !== width || ctx.canvas.height !== height) {
+      ctx.canvas.width = width;
+      ctx.canvas.height = height;
+    }
+  }
+
+  function finishGpu() {
+    cancelAnimationFrame(gpuState.raf);
+    gpuState.mode = 'idle';
+    const stop = $('#gpu-stop');
+    const bench = $('#gpu-bench');
+    const stress = $('#gpu-stress');
+    if (stop) stop.hidden = true;
+    if (bench) bench.disabled = false;
+    if (stress) stress.disabled = false;
+  }
+
+  function gpuFrame(now) {
+    const ctx = gpuState.ctx;
+    if (!ctx || gpuState.mode === 'idle') return;
+    if (!gpuState.started) {
+      gpuState.started = now;
+      gpuState.lastUi = now;
+    }
+    resizeGpuCanvas(ctx, gpuState.mode === 'stress');
+    const { gl } = ctx;
+    gl.viewport(0, 0, ctx.canvas.width, ctx.canvas.height);
+    gl.useProgram(ctx.program);
+    gl.uniform2f(ctx.uRes, ctx.canvas.width, ctx.canvas.height);
+    gl.uniform1f(ctx.uTime, (now - gpuState.started) / 1000);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gpuState.frames += 1;
+
+    const elapsed = now - gpuState.started;
+    if (gpuState.mode === 'bench') {
+      bind('gpu-detail', `Medindo… ${Math.max(0, 3 - elapsed / 1000).toFixed(1)} s restantes`);
+      if (elapsed >= 3000) {
+        const fps = gpuState.frames / (elapsed / 1000);
+        state.gpuFps = fps;
+        bind('gpu-fps', formatNumber(fps));
+        bind('gpu-chip', 'medido');
+        bind('gpu-detail', `Resultado: ${formatNumber(fps)} FPS em ${formatNumber(gpuState.frames)} quadros.`);
+        finishGpu();
+        renderScore();
+        return;
+      }
+    } else if (gpuState.mode === 'stress' && now - gpuState.lastUi >= 500) {
+      const fps = ((gpuState.frames - gpuState.lastFrames) * 1000) / (now - gpuState.lastUi);
+      bind('gpu-fps', formatNumber(fps));
+      bind('gpu-detail', 'Stress contínuo: use Parar para encerrar.');
+      gpuState.lastUi = now;
+      gpuState.lastFrames = gpuState.frames;
+    }
+    gpuState.raf = requestAnimationFrame(gpuFrame);
+  }
+
+  function startGpu(mode) {
+    if (!gpuState.ctx) gpuState.ctx = initGpuContext();
+    if (!gpuState.ctx) return;
+    cancelAnimationFrame(gpuState.raf);
+    gpuState.mode = mode;
+    gpuState.frames = 0;
+    gpuState.lastFrames = 0;
+    gpuState.lastUi = 0;
+    gpuState.started = 0;
+    const stop = $('#gpu-stop');
+    const bench = $('#gpu-bench');
+    const stress = $('#gpu-stress');
+    if (stop) stop.hidden = mode !== 'stress';
+    if (bench) bench.disabled = true;
+    if (stress) stress.disabled = true;
+    bind('gpu-chip', mode === 'bench' ? 'benchmark' : 'stress');
+    bind('gpu-fps', '–');
+    gpuState.raf = requestAnimationFrame(gpuFrame);
+  }
+
+  // ------------------------------------------------------------------ instalação
+  function initInstall() {
+    const buttons = ['install-btn', 'install-topbar']
+      .map((id) => document.getElementById(id))
+      .filter(Boolean);
+    const stateLabel = document.getElementById('install-state');
+
+    if (isStandalone()) {
+      bind('install-chip', 'instalado');
+      if (stateLabel) stateLabel.textContent = 'Você já está usando o app instalado.';
+      buttons.forEach((button) => { button.hidden = true; });
+    }
+
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      deferredPrompt = event;
+      buttons.forEach((button) => { button.hidden = false; });
+      if (stateLabel) stateLabel.textContent = 'O navegador oferece a instalação: use o botão acima.';
+    });
+
+    buttons.forEach((button) => button.addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      try {
+        const choice = await deferredPrompt.userChoice;
+        if (stateLabel) {
+          stateLabel.textContent = choice.outcome === 'accepted'
+            ? 'Instalação aceita. Procure o OpenOptimizer na tela inicial.'
+            : 'Instalação dispensada. Você pode instalar pelo menu do navegador.';
+        }
+      } finally {
+        deferredPrompt = null;
+        buttons.forEach((item) => { item.hidden = true; });
+      }
+    }));
+
+    window.addEventListener('appinstalled', () => {
+      deferredPrompt = null;
+      buttons.forEach((button) => { button.hidden = true; });
+      bind('install-chip', 'instalado');
+      if (stateLabel) stateLabel.textContent = 'App instalado! Abra pelo ícone na tela inicial.';
+    });
+  }
+
+  // ------------------------------------------------------------------ ajustes
+  function initSettingsLink() {
+    const button = $('#settings-link');
+    const help = $('#settings-help');
+    if (!button || !help) return;
+    button.addEventListener('click', () => {
+      help.hidden = false;
+      help.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (/android/i.test(navigator.userAgent)) {
+        // Melhor esforço: muitos navegadores bloqueiam deep links, por isso as instruções ficam visíveis.
+        try {
+          window.location.href = 'intent:#Intent;action=android.settings.SETTINGS;end';
+        } catch {
+          // sem suporte: as instruções na tela continuam valendo
+        }
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ navegação
+  const PAGE_NAMES = ['home', 'internet', 'tools', 'guide'];
+
+  function showPage(name, { updateHash = true } = {}) {
+    const target = PAGE_NAMES.includes(name) ? name : 'home';
+    $$('.page').forEach((page) => page.classList.toggle('active', page.dataset.page === target));
+    $$('.tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.goto === target));
+    if (updateHash) {
+      try {
+        history.replaceState(null, '', `#${target}`);
+      } catch {
+        // file:// pode bloquear; sem problema
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (target !== 'tools' && gpuState.mode !== 'idle') {
+      finishGpu();
+      bind('gpu-detail', 'Pausado ao sair da página.');
+    }
+    if (target === 'home') requestAnimationFrame(renderScore);
+  }
+
+  function initNavigation() {
+    document.addEventListener('click', (event) => {
+      const trigger = event.target.closest('[data-goto]');
+      if (!trigger) return;
+      event.preventDefault();
+      showPage(trigger.dataset.goto);
+    });
+    window.addEventListener('hashchange', () => showPage(window.location.hash.slice(1), { updateHash: false }));
+    showPage(window.location.hash.slice(1) || 'home', { updateHash: false });
+  }
+
+  // ------------------------------------------------------------------ service worker
+  function initServiceWorker() {
+    const stateLabel = $('#sw-state');
+    if (!('serviceWorker' in navigator)) {
+      if (stateLabel) stateLabel.textContent = 'Modo offline indisponível: este navegador não suporta service worker.';
+      return;
+    }
+    const secure = window.location.protocol === 'https'
+      || ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+    if (!secure) {
+      if (stateLabel) stateLabel.textContent = 'Modo offline e instalação precisam de HTTPS (ou localhost).';
+      return;
+    }
+    navigator.serviceWorker.register('sw.js')
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => {
+        if (stateLabel) stateLabel.textContent = 'Offline pronto: os arquivos já estão guardados no aparelho.';
+      })
+      .catch((error) => {
+        console.warn('Service worker falhou:', error);
+        if (stateLabel) stateLabel.textContent = 'Não foi possível preparar o modo offline.';
+      });
+  }
+
+  // ------------------------------------------------------------------ init
+  function init() {
+    renderOnlineStatus();
+    renderConnection();
+    renderBrowser();
+    renderScreen();
+    renderMemory();
+    initBattery();
+    refreshStorage();
+    renderScore();
+
+    window.addEventListener('online', () => { renderOnlineStatus(); renderConnection(); });
+    window.addEventListener('offline', () => { renderOnlineStatus(); renderConnection(); });
+
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => { renderScreen(); renderScore(); }, 150);
+    });
+    if (window.screen.orientation && window.screen.orientation.addEventListener) {
+      window.screen.orientation.addEventListener('change', renderScreen);
+    }
+    const conn = getConnection();
+    if (conn && conn.addEventListener) conn.addEventListener('change', renderConnection);
+
+    const refresh = $('#refresh-device');
+    if (refresh) {
+      refresh.addEventListener('click', async () => {
+        renderScreen();
+        renderConnection();
+        renderBrowser();
+        await refreshStorage();
+        toast('Informações atualizadas.');
+      });
+    }
+
+    initNavigation();
+    initInstall();
+    initSettingsLink();
+
+    // Internet
+    const speedStart = $('#speed-start');
+    const speedStop = $('#speed-stop');
+    if (speedStart) speedStart.addEventListener('click', runSpeedTest);
+    if (speedStop) speedStop.addEventListener('click', () => speedState.controller?.abort());
+    const pingStart = $('#ping-start');
+    if (pingStart) pingStart.addEventListener('click', runLatencyTest);
+    const dnsStart = $('#dns-start');
+    if (dnsStart) dnsStart.addEventListener('click', runDnsBenchmark);
+
+    // Manutenção
+    ['cleanup-start', 'quick-clear'].forEach((id) => {
+      const button = document.getElementById(id);
+      if (!button) return;
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          await clearAppCache();
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+    ['cleanup-reload', 'quick-reload'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('click', () => window.location.reload());
+    });
+
+    // GPU
+    document.getElementById('gpu-bench')?.addEventListener('click', () => startGpu('bench'));
+    document.getElementById('gpu-stress')?.addEventListener('click', () => startGpu('stress'));
+    document.getElementById('gpu-stop')?.addEventListener('click', () => {
+      finishGpu();
+      bind('gpu-chip', 'parado');
+      bind('gpu-detail', 'Stress encerrado pelo botão Parar.');
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && gpuState.mode !== 'idle') {
+        finishGpu();
+        bind('gpu-detail', 'Pausado: a página perdeu o foco.');
+      }
+    });
+
+    initServiceWorker();
+  }
+
+  init();
+})();
