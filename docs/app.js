@@ -1173,9 +1173,38 @@
   }
 
   // ------------------------------------------------------------------ celulares
-  const PHONE_LABELS = { a13: 'Galaxy A13', a50: 'Galaxy A50' };
-  const PHONE_KEY = 'oo-phone-model';
-  const celularState = { model: null };
+  const MY_PHONES_KEY = 'oo-my-phones';
+  const celularState = { myPhones: null, query: '' };
+
+  // Catálogo embutido (offline): marca, ano aproximado, faixa de preço e specs resumidas.
+  const PHONE_CATALOG = [
+    { id: 'a13', brand: 'Samsung', name: 'Galaxy A13', year: 2022, price: 'R$ 700–1.100', ram: 4, storage: 32, system: 'Android 13 (One UI)', android: 13 },
+    { id: 'a50', brand: 'Samsung', name: 'Galaxy A50', year: 2019, price: 'R$ 400–700 (usado)', ram: 4, storage: 64, system: 'Android 11 (One UI 3)', android: 11 },
+    { id: 'moto-g06', brand: 'Motorola', name: 'Moto G06', year: 2025, price: 'R$ 800–1.200', ram: 4, storage: 128, system: 'Android 15', android: 15 },
+    { id: 'redmi-15c', brand: 'Xiaomi', name: 'Redmi 15C', year: 2025, price: 'R$ 1.000–1.400', ram: 6, storage: 128, system: 'Android 15 (HyperOS)', android: 15 },
+    { id: 'iphone-13', brand: 'Apple', name: 'iPhone 13', year: 2021, price: 'R$ 2.500–3.500', ram: 4, storage: 128, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'samsung-a36', brand: 'Samsung', name: 'Galaxy A36 5G', year: 2025, price: 'R$ 1.800–2.300', ram: 8, storage: 128, system: 'Android 15 (One UI 7)', android: 15 },
+    { id: 'samsung-a56', brand: 'Samsung', name: 'Galaxy A56 5G', year: 2025, price: 'R$ 2.400–3.000', ram: 8, storage: 256, system: 'Android 15 (One UI 7)', android: 15 },
+    { id: 'samsung-s24', brand: 'Samsung', name: 'Galaxy S24', year: 2024, price: 'R$ 3.500–4.500', ram: 8, storage: 256, system: 'Android 14 (One UI 6.1)', android: 14 },
+    { id: 'moto-g54', brand: 'Motorola', name: 'Moto G54 5G', year: 2023, price: 'R$ 1.100–1.500', ram: 8, storage: 128, system: 'Android 13', android: 13 },
+    { id: 'moto-g56', brand: 'Motorola', name: 'Moto G56 5G', year: 2025, price: 'R$ 1.600–2.000', ram: 8, storage: 256, system: 'Android 15', android: 15 },
+    { id: 'moto-g86', brand: 'Motorola', name: 'Moto G86 5G', year: 2025, price: 'R$ 2.200–2.800', ram: 8, storage: 256, system: 'Android 15', android: 15 },
+    { id: 'redmi-note-13', brand: 'Xiaomi', name: 'Redmi Note 13', year: 2024, price: 'R$ 1.300–1.700', ram: 8, storage: 128, system: 'Android 13 (HyperOS)', android: 13 },
+    { id: 'redmi-note-14', brand: 'Xiaomi', name: 'Redmi Note 14', year: 2025, price: 'R$ 1.500–2.000', ram: 8, storage: 256, system: 'Android 14 (HyperOS)', android: 14 },
+    { id: 'poco-x7', brand: 'Poco', name: 'Poco X7', year: 2025, price: 'R$ 2.000–2.600', ram: 8, storage: 256, system: 'Android 15 (HyperOS)', android: 15 },
+    { id: 'realme-c73', brand: 'Realme', name: 'C73', year: 2025, price: 'R$ 900–1.200', ram: 6, storage: 128, system: 'Android 15 (realme UI)', android: 15 },
+    { id: 'iphone-11', brand: 'Apple', name: 'iPhone 11', year: 2019, price: 'R$ 1.500–2.000', ram: 4, storage: 64, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'iphone-15', brand: 'Apple', name: 'iPhone 15', year: 2023, price: 'R$ 4.000–5.000', ram: 6, storage: 128, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'samsung-a15', brand: 'Samsung', name: 'Galaxy A15', year: 2024, price: 'R$ 1.000–1.300', ram: 6, storage: 128, system: 'Android 14 (One UI 6)', android: 14 },
+    { id: 'moto-e14', brand: 'Motorola', name: 'Moto E14', year: 2024, price: 'R$ 500–700', ram: 2, storage: 64, system: 'Android 14 (Go)', android: 14 },
+    { id: 'redmi-a5', brand: 'Xiaomi', name: 'Redmi A5', year: 2025, price: 'R$ 600–800', ram: 4, storage: 64, system: 'Android 15 (Go)', android: 15 },
+    { id: 'poco-c75', brand: 'Poco', name: 'Poco C75', year: 2024, price: 'R$ 800–1.000', ram: 6, storage: 128, system: 'Android 14 (HyperOS)', android: 14 },
+    { id: 'iphone-se-3', brand: 'Apple', name: 'iPhone SE (3ª geração)', year: 2022, price: 'R$ 1.800–2.400', ram: 4, storage: 64, system: 'iOS (suporte da Apple)', android: null },
+  ];
+
+  const normalizeText = (value) => String(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  const catalogById = (id) => PHONE_CATALOG.find((model) => model.id === id) || null;
 
   function detectPhoneModel() {
     const ua = navigator.userAgent || '';
@@ -1184,19 +1213,180 @@
     return null;
   }
 
-  function setPhoneModel(model, { remember = true } = {}) {
-    celularState.model = model;
-    $$('[data-model]').forEach((button) => button.classList.toggle('active', button.dataset.model === model));
-    $$('[data-model-section]').forEach((section) => { section.hidden = section.dataset.modelSection !== model; });
-    const empty = $('[data-model-empty]');
-    if (empty) empty.hidden = Boolean(model);
-    if (remember) {
-      try {
-        localStorage.setItem(PHONE_KEY, model);
-      } catch {
-        // sem persistência em modo privado
-      }
+  function loadMyPhones() {
+    try {
+      const value = JSON.parse(localStorage.getItem(MY_PHONES_KEY) || 'null');
+      if (Array.isArray(value)) return value.filter((id) => catalogById(id));
+    } catch {
+      // valor inválido: volta ao padrão
     }
+    return ['a13', 'a50'];
+  }
+
+  function saveMyPhones() {
+    try {
+      localStorage.setItem(MY_PHONES_KEY, JSON.stringify(celularState.myPhones));
+    } catch {
+      // sem persistência em modo privado
+    }
+  }
+
+  // Dicas geradas por regras a partir das specs (sem dados inventados: cada regra cita o motivo).
+  function generateTips(model) {
+    const tips = [];
+    const isIos = model.brand === 'Apple';
+    if (model.storage < 64) {
+      tips.push(`Espaço apertado (${model.storage} GB): limpe o cache dos apps grandes, mova fotos para nuvem ou cartão SD e desinstale duplicados.`);
+    } else if (model.storage < 128) {
+      tips.push(`Armazenamento de ${model.storage} GB: evite jogos enormes e mantenha ~20% livre para o sistema respirar.`);
+    } else {
+      tips.push(`Armazenamento de ${model.storage} GB: espaço não é o problema; use backup em nuvem mesmo assim.`);
+    }
+    if (isIos) {
+      tips.push('iPhone: ative “Descarregar apps” (Ajustes → App Store), otimize as fotos com iCloud e veja a saúde da bateria em Ajustes → Bateria.');
+    } else if (model.android <= 11) {
+      tips.push(`Android ${model.android} sem patches novos: evite apps bancários no aparelho, não instale APK fora da loja e prefira outro celular para transações.`);
+    } else if (model.android <= 13) {
+      tips.push(`Android ${model.android}: confira atualizações em Configurações e mantenha o Play Protect ligado - o suporte pode estar perto do fim.`);
+    } else {
+      tips.push('Android recente: mantenha as atualizações em dia e o Play Protect ligado.');
+    }
+    if (model.ram > 8) {
+      tips.push(`Com ${model.ram} GB de RAM dá para jogar: feche apps em segundo plano, não carregue enquanto joga e use o modo jogo do sistema.`);
+    } else if (model.ram <= 4) {
+      tips.push(`Com ${model.ram} GB de RAM, menos apps ao mesmo tempo: feche os recentes antes de jogar e prefira launchers leves.`);
+    }
+    if (model.year <= 2020) {
+      tips.push(`Aparelho de ${model.year}: avalie a bateria (se inchar, troque já) e tenha expectativas realistas com apps novos.`);
+    }
+    if (model.brand === 'Samsung') tips.push('Samsung: desative apps da Samsung que não usa (Configurações → Apps) e reduza animações em Opções do desenvolvedor.');
+    if (model.brand === 'Xiaomi' || model.brand === 'Poco') tips.push('Xiaomi/Poco: desative anúncios do sistema (Ajustes → Senhas e segurança → Autorização e revogação → serviços de MSA) e limpe o cache no app Segurança.');
+    if (model.brand === 'Motorola') tips.push('Motorola: Android quase puro; o ganho vem de remover apps pré-instalados e limpar o cache.');
+    if (model.brand === 'Realme') tips.push('Realme: desative apps duplicados da realme UI e os anúncios em Configurações → Recomendações de conteúdo.');
+    return tips;
+  }
+
+  function buildPhoneCard(model) {
+    const card = document.createElement('article');
+    card.className = 'card phone-card';
+    card.dataset.phoneCard = model.id;
+    const tips = generateTips(model);
+    const isIos = model.brand === 'Apple';
+    card.innerHTML = `
+      <header class="card-head">
+        <div class="card-title">
+          <span class="card-icon ${isIos ? 'tone-purple' : 'tone-blue'}"><svg aria-hidden="true"><use href="#i-phone"/></svg></span>
+          <h3>${model.brand} ${model.name}</h3>
+        </div>
+        <button class="btn btn-xs btn-ghost" type="button" data-remove-phone="${model.id}">Remover</button>
+      </header>
+      <div class="stat-row">
+        <div class="stat"><span>RAM</span><strong>${model.ram} GB</strong></div>
+        <div class="stat"><span>Armazenamento</span><strong>${model.storage} GB</strong></div>
+        <div class="stat"><span>Sistema</span><strong>${model.system}</strong></div>
+        <div class="stat"><span>Preço</span><strong>${model.price}</strong></div>
+      </div>
+      <div class="section-head between phone-card-head">
+        <span class="hint">${model.year} · dicas por regra</span>
+        <span class="chip" data-bind="${model.id}-progress">0/0</span>
+      </div>
+      <div class="bar"><span class="bar-fill" data-bar="${model.id}"></span></div>
+      <div class="checklist">
+        ${tips.map((tip, index) => `
+          <label class="check-item">
+            <input type="checkbox" data-check="${model.id}-tip-${index + 1}">
+            <span class="check-box" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
+            <span class="check-text"><strong>Dica ${index + 1}</strong><small>${tip}</small></span>
+          </label>`).join('')}
+      </div>
+      <div class="actions">
+        <button class="btn btn-ghost btn-xs" type="button" data-check-reset="${model.id}">Zerar checklist</button>
+      </div>
+    `;
+    return card;
+  }
+
+  function renderCatalog() {
+    const container = $('#phone-catalog');
+    if (!container) return;
+    const mine = celularState.myPhones || [];
+    const tokens = normalizeText(celularState.query).split(/\s+/).filter(Boolean);
+    container.innerHTML = '';
+    let visible = 0;
+    PHONE_CATALOG.forEach((model) => {
+      const haystack = normalizeText(`${model.brand} ${model.name}`);
+      if (tokens.length && !tokens.every((token) => haystack.includes(token))) return;
+      visible += 1;
+      const added = mine.includes(model.id);
+      const row = document.createElement('article');
+      row.className = `phone-row${added ? ' added' : ''}`;
+      row.innerHTML = `
+        <div class="phone-row-main">
+          <span class="phone-brand">${model.brand}</span>
+          <strong>${model.name}</strong>
+          <p class="phone-specs">${model.year} · ${model.ram} GB RAM · ${model.storage} GB · ${model.system} · ${model.price}</p>
+        </div>
+        ${added
+          ? `<button class="btn btn-xs btn-ghost" type="button" data-remove-phone="${model.id}">Remover</button>`
+          : `<button class="btn btn-xs btn-primary" type="button" data-add-phone="${model.id}">Adicionar</button>`}
+      `;
+      container.append(row);
+    });
+    bind('catalog-visible', tokens.length
+      ? `${visible} de ${PHONE_CATALOG.length} modelos`
+      : `${PHONE_CATALOG.length} modelos no catálogo`);
+    const empty = $('#catalog-empty');
+    if (empty) empty.hidden = visible > 0;
+  }
+
+  function renderMyPhones() {
+    const dynamic = $('#phone-cards-dynamic');
+    if (!dynamic) return;
+    dynamic.innerHTML = '';
+    celularState.myPhones.forEach((id) => {
+      if (id === 'a13' || id === 'a50') return; // cards estáticos detalhados
+      const model = catalogById(id);
+      if (!model) return;
+      dynamic.append(buildPhoneCard(model));
+      initChecklist(id);
+    });
+    $$('[data-model-section]').forEach((section) => {
+      section.hidden = !celularState.myPhones.includes(section.dataset.modelSection);
+    });
+    bind('my-phones-count', String(celularState.myPhones.length));
+    const empty = $('#my-phones-empty');
+    if (empty) empty.hidden = celularState.myPhones.length > 0;
+    renderCatalog();
+  }
+
+  function addPhone(id) {
+    if (!catalogById(id) || celularState.myPhones.includes(id)) return;
+    celularState.myPhones.push(id);
+    saveMyPhones();
+    renderMyPhones();
+    toast(`${catalogById(id).name} adicionado em Meus celulares.`);
+  }
+
+  function removePhone(id) {
+    const index = celularState.myPhones.indexOf(id);
+    if (index === -1) return;
+    celularState.myPhones.splice(index, 1);
+    // o botão do modo batata mora no cartão do A13: não deixa o modo ligado sem acesso
+    if (id === 'a13' && isPotato()) setPotatoMode(false);
+    saveMyPhones();
+    renderMyPhones();
+    toast(`${catalogById(id)?.name || 'Celular'} removido.`);
+  }
+
+  function resetChecklist(model) {
+    saveChecks(model, []);
+    $$(`[data-check^="${model}-"]`).forEach((box) => { box.checked = false; });
+    renderCheckProgress(model);
+    toast('Checklist zerado.');
+  }
+
+  function refreshChecklists() {
+    (celularState.myPhones || []).forEach((id) => renderCheckProgress(id));
   }
 
   function loadChecks(model) {
@@ -1237,36 +1427,235 @@
   }
 
   function initCelulares() {
+    celularState.myPhones = loadMyPhones();
     const detected = detectPhoneModel();
-    let stored = null;
-    try {
-      stored = localStorage.getItem(PHONE_KEY);
-    } catch {
-      stored = null;
-    }
-    const initial = detected || (PHONE_LABELS[stored] ? stored : null);
     if (detected) {
-      bind('celular-chip', 'detectado');
-      bind('celular-status', `Detectado pelo navegador: ${PHONE_LABELS[detected]} (${detected === 'a13' ? 'SM-A13xx' : 'SM-A50xx'}).`);
+      const model = catalogById(detected);
+      bind('celular-status', `Detectado pelo navegador: ${model.brand} ${model.name}.`);
     } else {
-      bind('celular-chip', 'manual');
-      bind('celular-status', 'Modelo não identificado pelo navegador (comum no Chrome do Android). Escolha o seu acima.');
+      bind('celular-status', 'Modelo não identificado pelo navegador (comum no Chrome do Android) - use a busca.');
     }
-    $$('[data-model]').forEach((button) => {
-      button.addEventListener('click', () => setPhoneModel(button.dataset.model));
+    document.addEventListener('click', (event) => {
+      const add = event.target.closest('[data-add-phone]');
+      if (add) { addPhone(add.dataset.addPhone); return; }
+      const remove = event.target.closest('[data-remove-phone]');
+      if (remove) { removePhone(remove.dataset.removePhone); return; }
+      const reset = event.target.closest('[data-check-reset]');
+      if (reset) resetChecklist(reset.dataset.checkReset);
     });
-    if (initial) setPhoneModel(initial, { remember: false });
+    const search = $('#phone-search');
+    if (search) {
+      search.addEventListener('input', () => {
+        celularState.query = search.value;
+        renderCatalog();
+      });
+    }
     initChecklist('a13');
     initChecklist('a50');
-    $$('[data-check-reset]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const model = button.dataset.checkReset;
-        saveChecks(model, []);
-        $$(`[data-check^="${model}-"]`).forEach((box) => { box.checked = false; });
-        renderCheckProgress(model);
-        toast('Checklist zerado.');
-      });
+    renderMyPhones();
+  }
+
+  // ------------------------------------------------------------------ filmes
+  const MOVIE_HISTORY_KEY = 'oo-movie-history';
+  const NUVIO_STORE = 'https://play.google.com/store/apps/details?id=com.nuvio.app';
+  const movieState = { service: 'netflix', fallbackTimer: 0, speechTimer: 0, searchToken: 0 };
+
+  const STREAMING_SERVICES = [
+    { id: 'netflix', label: 'Netflix', color: '#e50914', scheme: 'netflix://', search: (q) => `https://www.netflix.com/search?q=${encodeURIComponent(q)}` },
+    { id: 'prime', label: 'Prime Video', color: '#00a8e1', scheme: 'primevideo://', search: (q) => `https://www.primevideo.com/search?phrase=${encodeURIComponent(q)}` },
+    { id: 'disney', label: 'Disney+', color: '#1f57d6', scheme: 'disneyplus://', search: (q) => `https://www.disneyplus.com/search?q=${encodeURIComponent(q)}` },
+    { id: 'max', label: 'Max', color: '#7b2ff2', scheme: 'max://', search: (q) => `https://play.max.com/search?q=${encodeURIComponent(q)}` },
+    { id: 'youtube', label: 'YouTube', color: '#ff0033', scheme: 'youtube://', search: (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` },
+    { id: 'globoplay', label: 'Globoplay', color: '#e51a2d', scheme: 'globoplay://', search: (q) => `https://globoplay.globo.com/busca/?q=${encodeURIComponent(q)}` },
+    { id: 'nuvio', label: 'Nuvio', color: '#8b5cf6', scheme: 'intent://#Intent;package=com.nuvio.app;end', search: null, store: NUVIO_STORE },
+    { id: 'navegador', label: 'Navegador', color: '#cbd5e1', scheme: null, search: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}` },
+  ];
+
+  const serviceById = (id) => STREAMING_SERVICES.find((item) => item.id === id) || STREAMING_SERVICES[0];
+
+  function setMovieService(id) {
+    movieState.service = serviceById(id).id;
+    $$('[data-service]').forEach((button) => {
+      const active = button.dataset.service === movieState.service;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+  }
+
+  function loadMovieHistory() {
+    try {
+      const value = JSON.parse(localStorage.getItem(MOVIE_HISTORY_KEY) || '[]');
+      return Array.isArray(value) ? value.filter((item) => item && item.movie).slice(0, 5) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveMovieHistory(entries) {
+    try {
+      localStorage.setItem(MOVIE_HISTORY_KEY, JSON.stringify(entries.slice(0, 5)));
+    } catch {
+      // sem persistência em modo privado
+    }
+  }
+
+  function renderMovieHistory() {
+    const container = $('#movie-history');
+    if (!container) return;
+    container.innerHTML = '';
+    const entries = loadMovieHistory();
+    const wrap = $('#movie-history-wrap');
+    if (wrap) wrap.hidden = entries.length === 0;
+    entries.forEach((entry) => {
+      const service = serviceById(entry.service);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'history-chip';
+      chip.title = `${entry.movie} · ${service.label}`;
+      const dot = document.createElement('span');
+      dot.className = 'service-dot';
+      dot.style.setProperty('--dot', service.color);
+      dot.setAttribute('aria-hidden', 'true');
+      chip.append(dot, document.createTextNode(entry.movie));
+      chip.addEventListener('click', () => {
+        const input = $('#movie-input');
+        if (input) input.value = entry.movie;
+        setMovieService(service.id);
+        runMovieSearch(entry.movie);
+      });
+      container.append(chip);
+    });
+  }
+
+  function pushMovieHistory(movie, service) {
+    const entries = loadMovieHistory().filter((entry) => !(entry.movie === movie && entry.service === service));
+    entries.unshift({ movie, service });
+    saveMovieHistory(entries);
+    renderMovieHistory();
+  }
+
+  function cancelFallback() {
+    if (!movieState.fallbackTimer) return;
+    window.clearTimeout(movieState.fallbackTimer);
+    movieState.fallbackTimer = 0;
+  }
+
+  function openDeepLink(scheme, fallbackUrl) {
+    cancelFallback();
+    const onHide = () => {
+      if (!document.hidden) return;
+      cancelFallback();
+      document.removeEventListener('visibilitychange', onHide);
+    };
+    document.addEventListener('visibilitychange', onHide);
+    movieState.fallbackTimer = window.setTimeout(() => {
+      movieState.fallbackTimer = 0;
+      document.removeEventListener('visibilitychange', onHide);
+      window.location.href = fallbackUrl;
+    }, 1200);
+    try {
+      window.location.href = scheme;
+    } catch {
+      cancelFallback();
+      window.location.href = fallbackUrl;
+    }
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // segue para o fallback
+    }
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function runMovieSearch(movie) {
+    const query = String(movie || '').trim();
+    if (!query) {
+      bind('laren-speech', 'Me diz o nome do filme primeiro.');
+      return;
+    }
+    const service = serviceById(movieState.service);
+    const result = $('#movie-result');
+    const link = $('#movie-open-web');
+    const face = $('.laren-face');
+    const token = ++movieState.searchToken;
+    if (face) face.classList.add('lg');
+    if (result) result.hidden = false;
+    window.clearTimeout(movieState.speechTimer);
+    pushMovieHistory(query, service.id);
+
+    if (service.id === 'nuvio') {
+      if (link) {
+        link.href = NUVIO_STORE;
+        link.textContent = 'Abrir a Play Store';
+      }
+      bind('movie-result-text', `Nuvio · “${query}”`);
+      bind('laren-speech', `Copiando “${query}” e abrindo o Nuvio…`);
+      copyText(query).then((copied) => {
+        if (movieState.searchToken !== token) return;
+        bind('laren-speech', copied
+          ? `Copiei “${query}”. Abra o Nuvio e cole na busca.`
+          : `Não consegui copiar: abra o Nuvio e procure por “${query}”.`);
+      });
+      openDeepLink(service.scheme, NUVIO_STORE);
+      return;
+    }
+
+    const url = service.search ? service.search(query) : '';
+    if (link) {
+      link.href = url || '#';
+      link.textContent = 'Abrir no navegador';
+    }
+    bind('movie-result-text', `${service.label} · “${query}”`);
+    if (service.scheme) {
+      bind('laren-speech', `Procurando “${query}” no ${service.label}…`);
+      openDeepLink(service.scheme, url);
+      movieState.speechTimer = window.setTimeout(() => {
+        bind('laren-speech', `Se o ${service.label} não abriu, toque em “Abrir no navegador”.`);
+      }, 1300);
+    } else {
+      bind('laren-speech', `Abrindo a busca de “${query}” no navegador…`);
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
+  function initFilmes() {
+    $$('[data-service]').forEach((button) => {
+      button.addEventListener('click', () => setMovieService(button.dataset.service));
+    });
+    const form = $('#movie-form');
+    const input = $('#movie-input');
+    if (form) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        runMovieSearch(input ? input.value : '');
+      });
+    }
+    $('#movie-open-web')?.addEventListener('click', cancelFallback);
+    $('#movie-history-clear')?.addEventListener('click', () => {
+      saveMovieHistory([]);
+      renderMovieHistory();
+    });
+    setMovieService(movieState.service);
+    renderMovieHistory();
   }
 
   // ------------------------------------------------------------------ limpeza
@@ -1539,7 +1928,7 @@ void main() {
   }
 
   // ------------------------------------------------------------------ navegação
-  const PAGE_NAMES = ['home', 'internet', 'vpn', 'boost', 'celulares', 'tools', 'guide'];
+  const PAGE_NAMES = ['home', 'internet', 'vpn', 'boost', 'celulares', 'filmes', 'tools', 'guide'];
 
   function showPage(name, { updateHash = true } = {}) {
     const target = PAGE_NAMES.includes(name) ? name : 'home';
@@ -1558,10 +1947,7 @@ void main() {
       bind('gpu-detail', 'Pausado ao sair da página.');
     }
     if (target === 'home') requestAnimationFrame(renderScore);
-    if (target === 'celulares') {
-      renderCheckProgress('a13');
-      renderCheckProgress('a50');
-    }
+    if (target === 'celulares') refreshChecklists();
   }
 
   function initNavigation() {
@@ -1679,6 +2065,9 @@ void main() {
       });
     }
     $('#potato-measure')?.addEventListener('click', runPotatoBoost);
+
+    // Filmes
+    initFilmes();
 
     // Manutenção
     ['cleanup-start', 'quick-clear', 'boost-clear'].forEach((id) => {

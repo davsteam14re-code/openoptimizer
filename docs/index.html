@@ -44,6 +44,41 @@
       <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 9v5"/><path d="M12 17h.01"/></symbol>
       <symbol id="i-vpn" viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><rect x="9" y="11" width="6" height="5" rx="1.2"/><path d="M10.2 11V9.7a1.8 1.8 0 0 1 3.6 0V11"/></symbol>
       <symbol id="i-boost" viewBox="0 0 24 24"><path d="M12 3c2.5 1.5 4 4.3 4 7.3 0 2-.6 3.8-1.6 5.2H9.6A9.7 9.7 0 0 1 8 10.3C8 7.3 9.5 4.5 12 3z"/><circle cx="12" cy="9.6" r="1.6"/><path d="M9.6 15.5L8 21l4-2 4 2-1.6-5.5"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+      <symbol id="i-laren" viewBox="0 0 64 64">
+        <!-- banana -->
+        <path d="M8 44 C 18 62, 46 62, 56 44 C 50 55, 41 59, 32 59 C 23 59, 14 55, 8 44 Z" fill="#fbbf24" stroke="none"/>
+        <path d="M12 46 C 20 58, 44 58, 52 46" fill="none" stroke="#f59e0b" stroke-width="1.4" stroke-linecap="round"/>
+        <circle cx="8" cy="44" r="2.4" fill="#6b3f1d" stroke="none"/>
+        <circle cx="56" cy="44" r="2.4" fill="#6b3f1d" stroke="none"/>
+        <!-- corpo sentado -->
+        <ellipse cx="32" cy="42" rx="10" ry="8" fill="#c2703d" stroke="none"/>
+        <ellipse cx="32" cy="44" rx="6" ry="5" fill="#f6d7b0" stroke="none"/>
+        <ellipse cx="21" cy="44" rx="3" ry="4" fill="#c2703d" stroke="none"/>
+        <ellipse cx="43" cy="44" rx="3" ry="4" fill="#c2703d" stroke="none"/>
+        <!-- orelhas grandes -->
+        <circle cx="16" cy="24" r="7" fill="#c2703d" stroke="none"/>
+        <circle cx="16" cy="24" r="4" fill="#f6d7b0" stroke="none"/>
+        <circle cx="48" cy="24" r="7" fill="#c2703d" stroke="none"/>
+        <circle cx="48" cy="24" r="4" fill="#f6d7b0" stroke="none"/>
+        <!-- cabeça redonda grande -->
+        <circle cx="32" cy="22" r="14" fill="#c2703d" stroke="none"/>
+        <!-- topetinho -->
+        <path d="M30 9 q 1 -6 7 -4 q -5 1 -3 6" fill="#c2703d" stroke="none"/>
+        <!-- focinho -->
+        <ellipse cx="32" cy="27" rx="9" ry="7" fill="#f6d7b0" stroke="none"/>
+        <!-- olhinhos fechados sorridentes -->
+        <path d="M23 21 q 3 -3 6 0" fill="none" stroke="#4a2c17" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M35 21 q 3 -3 6 0" fill="none" stroke="#4a2c17" stroke-width="1.6" stroke-linecap="round"/>
+        <!-- bochechas rosadas -->
+        <circle cx="21" cy="27" r="3" fill="#f9a8d4" opacity="0.75" stroke="none"/>
+        <circle cx="43" cy="27" r="3" fill="#f9a8d4" opacity="0.75" stroke="none"/>
+        <!-- nariz e sorriso -->
+        <ellipse cx="30.5" cy="27" rx="0.9" ry="0.6" fill="#4a2c17" stroke="none"/>
+        <ellipse cx="33.5" cy="27" rx="0.9" ry="0.6" fill="#4a2c17" stroke="none"/>
+        <path d="M29 30 q 3 3 6 0" fill="none" stroke="#4a2c17" stroke-width="1.6" stroke-linecap="round"/>
+      </symbol>
     </defs>
   </svg>
 
@@ -296,7 +331,7 @@
         </div>
 
         <div class="page-stack" id="vpn-locked">
-          <article class="card">
+          <article class="card vpn-locked-card">
             <header class="card-head">
               <div class="card-title">
                 <span class="card-icon tone-amber"><svg aria-hidden="true"><use href="#i-install"/></svg></span>
@@ -614,22 +649,21 @@
         </div>
 
         <article class="card">
-          <header class="card-head">
-            <div class="card-title">
-              <span class="card-icon"><svg aria-hidden="true"><use href="#i-phone"/></svg></span>
-              <h3>Qual é o seu modelo?</h3>
-            </div>
-            <span class="chip" data-bind="celular-chip">manual</span>
-          </header>
+          <label class="search-box">
+            <svg aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="phone-search" type="search" placeholder="Buscar por marca ou modelo…" autocomplete="off" spellcheck="false" aria-label="Buscar celular no catálogo">
+          </label>
+          <p class="muted" data-bind="catalog-visible">Carregando o catálogo…</p>
           <p class="muted" data-bind="celular-status">Detectando o modelo…</p>
-          <div class="model-picker">
-            <button class="model-chip" type="button" data-model="a13">Galaxy A13</button>
-            <button class="model-chip" type="button" data-model="a50">Galaxy A50</button>
-          </div>
-          <p class="note">O navegador costuma esconder o modelo do aparelho (user agent reduzido). Quando aparece “SM-A13…” ou “SM-A50…”, o app já seleciona sozinho; senão, escolha acima.</p>
         </article>
 
-        <p class="page-footnote" data-model-empty>Escolha um modelo acima para ver o checklist.</p>
+        <div class="section-head between">
+          <h2>Meus celulares</h2>
+          <span class="chip" data-bind="my-phones-count">0</span>
+        </div>
+        <p class="page-footnote" id="my-phones-empty" hidden>Nenhum celular adicionado. Busque no catálogo e toque em “Adicionar”.</p>
+
+        <div class="page-stack" id="phone-cards-dynamic"></div>
 
         <div class="page-stack" data-model-section="a13" hidden>
           <div class="section-head between">
@@ -665,7 +699,7 @@
             </header>
             <p class="text">O boost mais extremo: visual mínimo (sem blur, sombras, gradientes pesados ou animações) e menos atualizações de rede. Feito para o A13 de 32 GB.</p>
 
-            <div class="boost-table">
+            <div class="boost-table potato-table">
               <div class="boost-row boost-head"><span>Métrica</span><span>Antes</span><span>Depois</span></div>
               <div class="boost-row"><span>FPS médio</span><strong data-bind="potato-fps-before">–</strong><strong data-bind="potato-fps-after">–</strong></div>
               <div class="boost-row"><span>1% low</span><strong data-bind="potato-low-before">–</strong><strong data-bind="potato-low-after">–</strong></div>
@@ -849,6 +883,64 @@
             </div>
           </article>
         </div>
+
+        <div class="section-head between">
+          <h2>Catálogo</h2>
+          <span class="hint">offline</span>
+        </div>
+        <div class="catalog-list" id="phone-catalog"></div>
+        <p class="page-footnote" id="catalog-empty" hidden>Nenhum modelo encontrado para essa busca.</p>
+        <p class="note">Specs, anos e preços são aproximados; confira no site da marca. As dicas são geradas por regras a partir das specs.</p>
+      </section>
+
+      <!-- ============================ Filmes ============================ -->
+      <section class="page" id="page-filmes" data-page="filmes" aria-labelledby="filmes-title">
+        <div class="section-head between">
+          <h1 class="page-title" id="filmes-title">Filmes</h1>
+          <span class="hint">onde assistir</span>
+        </div>
+
+        <article class="card">
+          <div class="laren">
+            <span class="laren-face"><svg aria-hidden="true"><use href="#i-laren"/></svg></span>
+            <div class="laren-bubble">
+              <strong>Laren</strong>
+              <p data-bind="laren-speech">Oi! Escolha o serviço e me diga o filme: eu tento abrir o app.</p>
+            </div>
+          </div>
+
+          <div class="service-grid" role="group" aria-label="Serviço de streaming">
+            <button class="service-chip active" type="button" data-service="netflix" aria-pressed="true" style="--dot:#e50914"><span class="service-dot" aria-hidden="true"></span>Netflix</button>
+            <button class="service-chip" type="button" data-service="prime" aria-pressed="false" style="--dot:#00a8e1"><span class="service-dot" aria-hidden="true"></span>Prime Video</button>
+            <button class="service-chip" type="button" data-service="disney" aria-pressed="false" style="--dot:#1f57d6"><span class="service-dot" aria-hidden="true"></span>Disney+</button>
+            <button class="service-chip" type="button" data-service="max" aria-pressed="false" style="--dot:#7b2ff2"><span class="service-dot" aria-hidden="true"></span>Max</button>
+            <button class="service-chip" type="button" data-service="youtube" aria-pressed="false" style="--dot:#ff0033"><span class="service-dot" aria-hidden="true"></span>YouTube</button>
+            <button class="service-chip" type="button" data-service="globoplay" aria-pressed="false" style="--dot:#e51a2d"><span class="service-dot" aria-hidden="true"></span>Globoplay</button>
+            <button class="service-chip" type="button" data-service="nuvio" aria-pressed="false" style="--dot:#8b5cf6"><span class="service-dot" aria-hidden="true"></span>Nuvio</button>
+            <button class="service-chip" type="button" data-service="navegador" aria-pressed="false" style="--dot:#cbd5e1"><span class="service-dot" aria-hidden="true"></span>Navegador</button>
+          </div>
+
+          <form class="movie-form" id="movie-form" autocomplete="off">
+            <input id="movie-input" type="search" placeholder="Nome do filme ou série…" aria-label="Nome do filme ou série">
+            <button class="btn btn-primary" type="submit">Buscar</button>
+          </form>
+
+          <div class="movie-result" id="movie-result" hidden>
+            <p class="text" data-bind="movie-result-text">–</p>
+            <div class="actions">
+              <a class="btn btn-ghost" id="movie-open-web" href="#" target="_blank" rel="noopener">Abrir no navegador</a>
+            </div>
+            <p class="note">Se o app não abrir, o navegador pode ter bloqueado o deep link: use o botão acima.</p>
+          </div>
+
+          <div class="section-head between movie-history-head" id="movie-history-wrap" hidden>
+            <span class="hint">últimas buscas</span>
+            <button class="link-btn" id="movie-history-clear" type="button">Limpar</button>
+          </div>
+          <div class="chip-row" id="movie-history"></div>
+
+          <p class="note">A página abre offline; só abrir o app ou o site do serviço precisa de rede.</p>
+        </article>
       </section>
 
       <!-- ============================ Otimizar ============================ -->
@@ -1012,7 +1104,7 @@
         <article class="card">
           <div class="brand-inline">
             <div class="brand-logo small" aria-hidden="true">ON</div>
-            <div><strong>OpenOptimizer Mobile</strong><span>v1.4.0 · PWA offline-first</span></div>
+            <div><strong>OpenOptimizer Mobile</strong><span>v1.6.0 · PWA offline-first</span></div>
           </div>
           <p class="dedication-line">Criador: <strong>Davi Nunes Oliveira</strong></p>
           <p class="dedication">Eu fiz esse app para meus amigos Vittor, Davi, João e Luís 👍</p>
@@ -1038,6 +1130,9 @@
     </button>
     <button class="tab" type="button" data-goto="celulares">
       <svg aria-hidden="true"><use href="#i-phone"/></svg><span>Celulares</span>
+    </button>
+    <button class="tab" type="button" data-goto="filmes">
+      <svg aria-hidden="true"><use href="#i-film"/></svg><span>Filmes</span>
     </button>
     <button class="tab" type="button" data-goto="tools">
       <svg aria-hidden="true"><use href="#i-bolt"/></svg><span>Otimizar</span>
