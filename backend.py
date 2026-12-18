@@ -30,7 +30,9 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 from collections import deque
@@ -1256,8 +1258,28 @@ SETTINGS_DEFAULTS = {
     "hydra_db_path": "",
     "mullvad_connect_on_start": False,
     "performance_mode": False,
+    "mascot_show": True,
+    "mascot_explain": True,
+    "game_fps": False,
+    "ollama_url": "",
+    "ollama_model": "",
+    "ct_debloat_checklist": [],
+    "accent_custom": "#e11d48",
+    "mascot_x": -1,
+    "mascot_y": -1,
 }
-ACCENT_OPTIONS = ("vermelho", "azul", "verde", "roxo")
+ACCENT_OPTIONS = (
+    "vermelho",
+    "azul",
+    "verde",
+    "roxo",
+    "rosa",
+    "laranja",
+    "amarelo",
+    "ciano",
+    "teal",
+    "personalizado",
+)
 REFRESH_OPTIONS = (1, 2, 5)
 DENSITY_OPTIONS = ("confortavel", "compacto")
 GLASS_OPTIONS = ("leve", "forte")
@@ -1282,7 +1304,15 @@ def _normalize_settings(raw: dict | None) -> dict:
             data["refresh_interval"] = interval
     except (TypeError, ValueError):
         pass
-    for flag in ("confirm_destructive", "show_ping", "mullvad_connect_on_start", "performance_mode"):
+    for flag in (
+        "confirm_destructive",
+        "show_ping",
+        "mullvad_connect_on_start",
+        "performance_mode",
+        "mascot_show",
+        "mascot_explain",
+        "game_fps",
+    ):
         if flag in raw:
             data[flag] = bool(raw[flag])
     if raw.get("density") in DENSITY_OPTIONS:
@@ -1293,10 +1323,27 @@ def _normalize_settings(raw: dict | None) -> dict:
         ("virustotal_api_key", 200),
         ("power_backup_guid", 64),
         ("hydra_db_path", 500),
+        ("ollama_url", 200),
+        ("ollama_model", 100),
+        ("accent_custom", 7),
     ):
         value = raw.get(text_key)
         if isinstance(value, str):
             data[text_key] = value.strip()[:text_limit]
+    checklist = raw.get("ct_debloat_checklist")
+    if isinstance(checklist, list):
+        cleaned: list[str] = []
+        for item in checklist[:50]:
+            key = str(item)[:80]
+            if key and key not in cleaned:
+                cleaned.append(key)
+        data["ct_debloat_checklist"] = cleaned
+    for key in ("mascot_x", "mascot_y"):
+        try:
+            value = int(raw.get(key))
+        except (TypeError, ValueError):
+            value = -1
+        data[key] = value if 0 <= value <= 20000 else -1
     return data
 
 
@@ -1733,6 +1780,1185 @@ def boost_system_restore() -> dict:
     restored = restore_game_mode()
     messages.append(restored.get("message") or "Game Mode sem backup.")
     return {"ok": True, "message": " · ".join(messages), "status": boost_system_status()}
+
+
+# ---------------------------------------------------------------------------
+# Assistente do Open: respostas a partir dos dados reais (regras locais)
+# ---------------------------------------------------------------------------
+# O motor de regras é determinístico e testável: recebe a pergunta + um
+# contexto com os números medidos pelo app e devolve texto curto em pt-BR
+# mais sugestões de ações que já existem na interface.
+ASSISTANT_CONTEXT_KEYS = (
+    "score",
+    "ram",
+    "disks",
+    "processes",
+    "trash",
+    "temp",
+    "startup",
+    "defender",
+    "power",
+    "game_mode",
+    "vpn",
+    "ping",
+    "dns",
+)
+
+
+def assistant_context(precomputed: dict | None = None) -> dict:
+    """Retrato somente leitura da máquina para o assistente.
+
+    Valores prontos (por exemplo os caches do app.py) são reaproveitados para
+    não repetir medições caras; o resto é medido aqui.
+    """
+    precomputed = precomputed if isinstance(precomputed, dict) else {}
+    context: dict = {"errors": []}
+    for key in ASSISTANT_CONTEXT_KEYS:
+        if key in precomputed:
+            context[key] = precomputed[key]
+
+    def fill(key: str, measure) -> None:
+        if key in context:
+            return
+        try:
+            context[key] = measure()
+        except Exception as exc:
+            context[key] = None
+            context["errors"].append(f"{key}: {exc}")
+
+    fill("ram", memory_info)
+    fill(
+        "disks",
+        lambda: [
+            {
+                "mountpoint": disk.mountpoint,
+                "percent": disk.percent,
+                "total": disk.total,
+                "used": disk.used,
+                "free": disk.free,
+            }
+            for disk in list_disks()
+        ],
+    )
+    fill("processes", lambda: top_ram_processes(5))
+    fill(
+        "trash",
+        lambda: dict(zip(("bytes", "items"), recycle_bin_info())),
+    )
+    fill(
+        "temp",
+        lambda: {
+            "bytes": sum(folder["size"] for folder in temp_overview()),
+            "files": sum(folder["files"] for folder in temp_overview()),
+            "folders": temp_overview(),
+        },
+    )
+    fill("startup", lambda: {"count": len(startup_entries())})
+    fill("defender", defender_status)
+    fill("power", power_plan)
+    fill("game_mode", game_mode_status)
+    fill("vpn", lambda: {"mullvad": mullvad_status(), "warp": warp_status()})
+    fill("ping", lambda: {"ok": True, "ms": round(ping_latency(), 1)})
+    fill("dns", dns_servers)
+    fill("score", performance_score)
+    return context
+
+
+def _assistant_norm(text: str) -> str:
+    """Minúsculas sem acentos (para casar palavras-chave)."""
+    lowered = str(text or "").strip().lower()
+    return "".join(
+        char
+        for char in unicodedata.normalize("NFD", lowered)
+        if unicodedata.category(char) != "Mn"
+    )
+
+
+_ASSISTANT_INTENTS = (
+    ("nota", ("nota", "pontuacao", "score", "eixo", "eixos", "avaliacao", "baixa")),
+    ("seguranca", ("seguranca", "antivirus", "defender", "virus", "ameaca", "malware", "protecao")),
+    ("fps", ("fps", "jogo", "jogos", "jogar", "desempenho", "game", "quadros", "travar")),
+    ("internet", ("internet", "ping", "dns", "latencia", "rede", "wifi", "conexao", "vpn")),
+    ("limpeza", ("limpar", "limpeza", "lixo", "lixeira", "temporario", "temporarios", "cache")),
+    ("ram", ("ram", "memoria", "memory", "swap", "pagefile", "consumindo", "pesando", "pesado")),
+    ("disco", ("disco", "hd", "ssd", "armazenamento", "cheio", "cheia")),
+    ("processos", ("processo", "processos", "programa", "programas")),
+    ("ajuda", ("ajuda", "help", "como usar", "guia", "tutorial", "o que voce sabe", "o que voce faz", "comandos")),
+)
+
+
+def _assistant_intent(question: str) -> str | None:
+    best = None
+    best_hits = 0
+    for intent, keywords in _ASSISTANT_INTENTS:
+        hits = sum(1 for keyword in keywords if keyword in question)
+        if hits > best_hits:
+            best, best_hits = intent, hits
+    return best
+
+
+def _assistant_trash_text(context: dict) -> str:
+    trash = context.get("trash") or {}
+    if trash.get("pending") or trash.get("bytes") is None:
+        return "lixeira ainda sendo medida"
+    return f"{format_bytes(trash.get('bytes') or 0)} na lixeira ({int(trash.get('items') or 0)} item(ns))"
+
+
+def _assistant_temp_text(context: dict) -> str:
+    temp = context.get("temp") or {}
+    if temp.get("pending") or temp.get("bytes") is None:
+        return "temporários ainda sendo medidos"
+    return f"{format_bytes(temp.get('bytes') or 0)} em temporários ({int(temp.get('files') or 0)} arquivo(s))"
+
+
+def _assistant_reply_score(context: dict) -> tuple[str, list[dict]]:
+    score = context.get("score") or {}
+    axes = [axis for axis in score.get("axes") or [] if isinstance(axis, dict)]
+    if not axes:
+        return (
+            "Ainda não consegui medir a pontuação. Abra o Dashboard e clique em Reanalisar.",
+            [{"action": "reanalyze", "label": "Reanalisar"}],
+        )
+    weakest = sorted(axes, key=lambda axis: axis.get("value") or 0)[:3]
+    lines = [
+        f"Sua nota agora é {score.get('score')}/100 ({score.get('grade')}). "
+        "Cada eixo vale de 0 a 100 e a nota final é a média ponderada deles.",
+        "Os eixos mais fracos:",
+    ]
+    for axis in weakest:
+        weight = axis.get("weight")
+        weight_text = f", peso {weight:.0%}" if isinstance(weight, (int, float)) else ""
+        lines.append(
+            f"• {axis.get('label')}: {axis.get('value')}/100{weight_text} - {axis.get('detail')}"
+        )
+    lines.append("Posso detalhar um eixo: pergunte por memória, disco, segurança ou inicialização.")
+    keys = {axis.get("key") for axis in weakest}
+    suggestions: list[dict] = []
+    if "memoria" in keys:
+        suggestions.append({"action": "free_ram", "label": "Liberar RAM"})
+    if "limpeza" in keys:
+        suggestions.append({"action": "clean_temp", "label": "Limpar temporários"})
+    if "disco" in keys:
+        suggestions.append({"action": "empty_trash", "label": "Esvaziar lixeira"})
+    if "inicializacao" in keys:
+        suggestions.append({"goto": "inicializacao", "label": "Ver inicialização"})
+    if not suggestions:
+        suggestions.append({"action": "reanalyze", "label": "Reanalisar"})
+    return "\n".join(lines), suggestions
+
+
+def _assistant_reply_ram(context: dict) -> tuple[str, list[dict]]:
+    ram = context.get("ram") or {}
+    if not ram:
+        return "Não consegui ler a memória agora.", []
+    percent = float(ram.get("percent") or 0)
+    lines = [
+        f"A RAM está em {format_percent(percent)} de {format_bytes(ram.get('total') or 0)} - "
+        f"{format_bytes(ram.get('used') or 0)} em uso, {format_bytes(ram.get('available') or 0)} disponível "
+        f"(pressão {ram.get('pressure') or 'normal'})."
+    ]
+    if ram.get("swap_total"):
+        lines.append(
+            f"Swap/pagefile: {format_bytes(ram.get('swap_used') or 0)} de "
+            f"{format_bytes(ram.get('swap_total') or 0)} "
+            f"({format_percent(ram.get('swap_percent') or 0)})."
+        )
+    processes = context.get("processes") or []
+    if processes:
+        top = ", ".join(
+            f"{item.get('name')} ({format_bytes(item.get('rss') or 0)})"
+            for item in processes[:3]
+        )
+        lines.append(f"Quem mais consome agora: {top}.")
+    if percent >= 75:
+        lines.append(
+            'Dica: feche programas grandes ou use "Liberar RAM" - reduz o working set sem encerrar nada.'
+        )
+        suggestions = [
+            {"action": "free_ram", "label": "Liberar RAM"},
+            {"goto": "memoria", "label": "Ver Memória"},
+        ]
+    else:
+        lines.append("Está em um nível tranquilo; nada urgente para fazer agora.")
+        suggestions = [{"goto": "memoria", "label": "Ver Memória"}]
+    return "\n".join(lines), suggestions
+
+
+def _assistant_reply_disk(context: dict) -> tuple[str, list[dict]]:
+    disks = context.get("disks") or []
+    if not disks:
+        return "Não consegui listar os discos agora.", []
+    lines = ["Uso dos discos:"]
+    for disk in disks[:3]:
+        lines.append(
+            f"• {disk.get('mountpoint')}: {format_percent(disk.get('percent') or 0)} em uso - "
+            f"{format_bytes(disk.get('free') or 0)} livres de {format_bytes(disk.get('total') or 0)}"
+        )
+    worst = max(disks, key=lambda disk: disk.get("percent") or 0)
+    suggestions = [{"goto": "limpeza", "label": "Ir para Limpeza"}]
+    if (worst.get("percent") or 0) >= 85:
+        lines.append(
+            f"O {worst.get('mountpoint')} está quase cheio. Para liberar espaço: "
+            f"{_assistant_temp_text(context)} e {_assistant_trash_text(context)}."
+        )
+        suggestions.insert(0, {"action": "clean_temp", "label": "Limpar temporários"})
+        suggestions.insert(1, {"action": "empty_trash", "label": "Esvaziar lixeira"})
+    else:
+        lines.append("Há espaço livre razoável; monitore se ficar acima de 85%.")
+    return "\n".join(lines), suggestions
+
+
+def _assistant_reply_processes(context: dict) -> tuple[str, list[dict]]:
+    processes = context.get("processes") or []
+    if not processes:
+        return "Nenhum processo medido agora.", []
+    lines = ["Os processos que mais usam RAM neste momento:"]
+    for item in processes[:5]:
+        cpu = item.get("cpu")
+        cpu_text = f" · CPU {cpu}%" if isinstance(cpu, (int, float)) else ""
+        lines.append(f"• {item.get('name')} (PID {item.get('pid')}): {format_bytes(item.get('rss') or 0)}{cpu_text}")
+    lines.append("Encerrar processos pode perder dados: prefira fechar pelo próprio programa.")
+    return "\n".join(lines), [
+        {"goto": "processos", "label": "Ver Processos"},
+        {"action": "free_ram", "label": "Liberar RAM"},
+    ]
+
+
+def _assistant_reply_clean(context: dict) -> tuple[str, list[dict]]:
+    return (
+        f"Estado da limpeza: {_assistant_trash_text(context)}; {_assistant_temp_text(context)}. "
+        "As ações pedem confirmação e só tocam a lixeira, %TEMP% e C:\\Windows\\Temp.",
+        [
+            {"action": "empty_trash", "label": "Esvaziar lixeira"},
+            {"action": "clean_temp", "label": "Limpar temporários"},
+            {"goto": "limpeza", "label": "Ir para Limpeza"},
+        ],
+    )
+
+
+def _assistant_reply_security(context: dict) -> tuple[str, list[dict]]:
+    defender = context.get("defender") or {}
+    if not defender.get("available"):
+        text = "Não consegui consultar o Defender agora (pode exigir administrador ou estar desligado)."
+    else:
+        text = (
+            f"Defender: {'ativo' if defender.get('enabled') else 'desligado'}; "
+            f"tempo real {'ligado' if defender.get('realtime') else 'desligado'}; "
+            f"assinaturas com {defender.get('signature_age_days', '?')} dia(s)."
+        )
+    text += " O Open não é antivírus: ele mostra e usa o que já existe na máquina."
+    return text, [
+        {"goto": "seguranca", "label": "Ver Segurança"},
+        {"action": "heuristic_scan", "label": "Verificar sinais"},
+    ]
+
+
+def _assistant_reply_fps(context: dict) -> tuple[str, list[dict]]:
+    power = context.get("power") or {}
+    game_mode = context.get("game_mode") or {}
+    ram = context.get("ram") or {}
+    lines = [
+        "Para FPS eu olho o que dá para ajustar sem prometer milagre:",
+        f"• Energia: {power.get('name') or 'desconhecido'}"
+        + (" (já em Alto desempenho)" if power.get("high_performance") else " - o Alto desempenho ajuda na consistência"),
+        f"• Game Mode: {'ligado' if game_mode.get('enabled') else 'desligado'}",
+        f"• RAM em {format_percent(ram.get('percent') or 0)}"
+        + (" - fechar apps em segundo plano libera memória" if float(ram.get("percent") or 0) >= 70 else ""),
+        "Na página Boost há ajustes reversíveis (efeitos visuais, energia) e a medição de FPS da interface. Nenhum ajuste garante mais FPS nos jogos.",
+    ]
+    return "\n".join(lines), [
+        {"goto": "boost", "label": "Abrir Boost"},
+        {"goto": "desempenho", "label": "Ver Desempenho"},
+        {"goto": "jogos", "label": "Ver Jogos"},
+    ]
+
+
+def _assistant_reply_internet(context: dict) -> tuple[str, list[dict]]:
+    ping = context.get("ping") or {}
+    dns = context.get("dns") or []
+    vpn = context.get("vpn") or {}
+    lines = []
+    if ping.get("ok") and ping.get("ms") is not None:
+        lines.append(f"Latência TCP agora: {ping['ms']} ms para hosts públicos.")
+    else:
+        lines.append("Não consegui medir a latência agora (sem conexão ou rede bloqueando).")
+    dns_text = "; ".join(f"{item.get('adapter')}: {item.get('servers')}" for item in dns[:3])
+    if dns_text:
+        lines.append(f"DNS configurado: {dns_text}.")
+    mullvad = vpn.get("mullvad") or {}
+    warp = vpn.get("warp") or {}
+    if mullvad.get("installed") or warp.get("installed"):
+        mullvad_where = f" ({mullvad['location']})" if mullvad.get("location") else ""
+        lines.append(
+            f"VPN - Mullvad: {'conectado' if mullvad.get('connected') else 'desconectado'}{mullvad_where}; "
+            f"WARP: {'conectado' if warp.get('connected') else 'desconectado'}."
+        )
+    lines.append("Se a internet estiver lenta: teste outro DNS na página Boost, limpe o cache DNS e veja se o ping melhora.")
+    return "\n".join(lines), [
+        {"action": "flush_dns", "label": "Limpar cache DNS"},
+        {"goto": "boost", "label": "Medir DNS"},
+        {"goto": "rede", "label": "Ver Rede"},
+    ]
+
+
+APP_GUIDE = (
+    {
+        "key": "dashboard",
+        "name": "Dashboard",
+        "short": "Visão geral do PC: nota, CPU, RAM, disco, ping e ações rápidas.",
+        "summary": (
+            "O Dashboard mostra a nota de desempenho (0-100) com os 6 eixos, o radar, os medidores ao vivo "
+            "de CPU/RAM/disco/ping, o histórico em barras, os top processos, a lixeira/temporários e o log. "
+            "Use 'Reanalisar' para medir de novo."
+        ),
+        "safe": "Reanalisar a nota e usar as ações rápidas (cada uma pede confirmação).",
+        "admin": "Algumas ações rápidas (limpeza, plano de energia) podem exigir administrador.",
+        "readonly": "Medidores, gráficos e histórico são somente leitura.",
+        "keywords": ("dashboard", "tela inicial", "visao geral"),
+    },
+    {
+        "key": "limpeza",
+        "name": "Limpeza",
+        "short": "Esvazia a lixeira, limpa temporários, miniaturas e cache DNS.",
+        "summary": (
+            "A Limpeza esvazia a lixeira, remove o conteúdo de %TEMP% e C:\\Windows\\Temp, limpa o cache de "
+            "miniaturas/ícones e o cache DNS. Tem travas: só as pastas permitidas, nunca segue links e nunca "
+            "remove a raiz."
+        ),
+        "safe": "Todas as ações pedem confirmação e mostram o tamanho medido antes.",
+        "admin": "Limpar C:\\Windows\\Temp e o cache DNS pode exigir administrador.",
+        "readonly": "Os tamanhos exibidos são somente leitura até você clicar.",
+        "keywords": ("limpeza",),
+    },
+    {
+        "key": "memoria",
+        "name": "Memória",
+        "short": "RAM, swap/pagefile e liberação de memória por processo.",
+        "summary": (
+            "A página Memória mostra RAM, swap/pagefile e commit, a pressão de memória, e permite 'Liberar RAM' "
+            "global ou por processo: reduz o working set e nunca encerra nada."
+        ),
+        "safe": "Liberar RAM é seguro; nada é encerrado nesta página.",
+        "admin": "Para atingir processos de outros usuários pode exigir administrador.",
+        "readonly": "Medidores e listas são somente leitura.",
+        "keywords": ("memoria", "pagina memoria"),
+    },
+    {
+        "key": "processos",
+        "name": "Processos",
+        "short": "Lista processos com CPU, RAM, detalhes e encerramento seguro.",
+        "summary": (
+            "Processos mostra a lista completa com busca, ordenação e agrupamento, detalhes (assinatura, empresa, "
+            "linha de comando) e encerramento com confirmação dupla e lista negra de processos protegidos."
+        ),
+        "safe": "Encerrar um processo pede confirmação dupla e pode perder dados não salvos - prefira fechar pelo programa.",
+        "admin": "Processos de outros usuários/sistema exigem administrador (e os protegidos nunca são encerrados).",
+        "readonly": "A lista e os detalhes são somente leitura.",
+        "keywords": ("processos", "encerrar processo"),
+    },
+    {
+        "key": "desempenho",
+        "name": "Desempenho",
+        "short": "Energia, Game Mode, vídeo e prioridade de processos.",
+        "summary": (
+            "Desempenho mostra a resolução/taxa do monitor, o plano de energia, o Game Mode (com backup e "
+            "restauração) e permite dar prioridade alta a processos com janela visível."
+        ),
+        "safe": "Alternar Game Mode e prioridade são reversíveis; o valor anterior é guardado.",
+        "admin": "Mudar o plano de energia normalmente exige administrador.",
+        "readonly": "Vídeo e a lista de processos são somente leitura.",
+        "keywords": ("desempenho",),
+    },
+    {
+        "key": "boost",
+        "name": "Boost",
+        "short": "Modo desempenho da interface, latência/DNS e Boost do sistema reversível.",
+        "summary": (
+            "Boost tem três partes: modo desempenho da interface (desliga blur/animações e mede FPS antes/depois), "
+            "medição de latência multi-alvo com ranking de DNS, e Boost do sistema reversível (efeitos visuais com "
+            "backup, Alto desempenho e Game Mode) com 'Restaurar padrão'."
+        ),
+        "safe": "Tudo é reversível; 'Restaurar padrão' desfaz usando os backups.",
+        "admin": "Mudar o plano de energia pode exigir administrador.",
+        "readonly": "As medições de FPS, ping e DNS são somente leitura.",
+        "keywords": ("boost",),
+    },
+    {
+        "key": "jogos",
+        "name": "Jogos",
+        "short": "Biblioteca do Hydra Launcher (leitura) e Turbo reversível.",
+        "summary": (
+            "Jogos lê a biblioteca do Hydra Launcher (LevelDB copiado, nada é escrito no Hydra), inicia jogos com "
+            "prioridade alta e tem o Turbo reversível (energia + Game Mode + RAM)."
+        ),
+        "safe": "O Turbo guarda o estado anterior e pode ser restaurado.",
+        "admin": "Algumas ações do Turbo podem exigir administrador.",
+        "readonly": "A biblioteca do Hydra é somente leitura.",
+        "keywords": ("jogos", "hydra"),
+    },
+    {
+        "key": "filmes",
+        "name": "Filmes",
+        "short": "Abre a busca de filmes no serviço escolhido (ou no Nuvio).",
+        "summary": (
+            "Filmes deixa você escolher um serviço (Netflix, Prime Video, Disney+, Max, YouTube, Globoplay, "
+            "Star+, Navegador ou Nuvio), escrever o nome de um filme e o Laren abre a busca - no app instalado, "
+            "numa janela dentro do Open ou no navegador. O Nuvio copia o nome e abre o app (ou a Play Store)."
+        ),
+        "safe": "Só abre buscas; nada é baixado nem assistido pelo Open.",
+        "admin": "Não exige administrador.",
+        "readonly": "O histórico das últimas buscas fica em memória.",
+        "keywords": (
+            "filmes",
+            "filme",
+            "serie",
+            "series",
+            "nuvio",
+            "netflix",
+            "prime video",
+            "disney",
+            "youtube",
+            "globoplay",
+        ),
+    },
+    {
+        "key": "rede",
+        "name": "Rede",
+        "short": "Adaptadores, DNS configurado, latência e limpeza do cache DNS.",
+        "summary": (
+            "Rede lista os adaptadores ativos (IPv4, MAC, velocidade), os servidores DNS por adaptador, mede a "
+            "latência TCP e limpa o cache DNS."
+        ),
+        "safe": "Limpar o cache DNS é seguro.",
+        "admin": "O flush DNS pode exigir administrador.",
+        "readonly": "Adaptadores e DNS são somente leitura.",
+        "keywords": ("rede", "adaptadores"),
+    },
+    {
+        "key": "disco",
+        "name": "Disco",
+        "short": "Uso de todas as unidades fixas e removíveis.",
+        "summary": "Disco mostra cada unidade com total, usado, livre e porcentagem.",
+        "safe": "Nada para executar: é informativo.",
+        "admin": "Não exige administrador.",
+        "readonly": "Tudo somente leitura.",
+        "keywords": ("pagina disco", "unidades"),
+    },
+    {
+        "key": "apps",
+        "name": "Apps",
+        "short": "Programas instalados (registro Uninstall, somente leitura).",
+        "summary": (
+            "Apps lista os programas instalados com versão, editor e tamanho, e permite abrir o local do executável."
+        ),
+        "safe": "Nada é desinstalado pelo Open.",
+        "admin": "Não exige administrador.",
+        "readonly": "Somente leitura.",
+        "keywords": ("apps", "programas instalados"),
+    },
+    {
+        "key": "sistema",
+        "name": "Sistema",
+        "short": "Hardware, BIOS, Windows e tela (somente leitura).",
+        "summary": (
+            "Sistema mostra fabricante, modelo, CPU, placa-mãe, BIOS, versão do Windows, tempo ligado e informações de vídeo."
+        ),
+        "safe": "Informativo.",
+        "admin": "Não exige administrador.",
+        "readonly": "Somente leitura.",
+        "keywords": ("pagina sistema", "hardware", "bios"),
+    },
+    {
+        "key": "debloat",
+        "name": "Debloat",
+        "short": "Pacotes opcionais do Windows (Appx), somente leitura.",
+        "summary": (
+            "Debloat lista pacotes Appx opcionais do usuário; o Open não desinstala nada - use as Configurações "
+            "do Windows se quiser remover algo."
+        ),
+        "safe": "Nada é removido.",
+        "admin": "Não exige administrador.",
+        "readonly": "Somente leitura.",
+        "keywords": ("debloat", "appx"),
+    },
+    {
+        "key": "ctdebloat",
+        "name": "CT Debloat",
+        "short": "Guia do CTT WinUtil com aviso de risco e checklist.",
+        "summary": (
+            "CT Debloat ensina a usar o CTT WinUtil (Chris Titus Tech): abre o site oficial, copia o comando do "
+            "PowerShell (o Open nunca executa), explica as abas Install/Tweaks/Features/Update, tem checklist "
+            "salvo e um botão para criar ponto de restauração antes de qualquer mudança."
+        ),
+        "safe": "Abrir o site e copiar o comando são seguros; rodar o script é por sua conta e risco.",
+        "admin": "Rodar o CTT exige PowerShell como administrador; o ponto de restauração também pode exigir.",
+        "readonly": "O checklist é só o seu controle pessoal.",
+        "keywords": ("ct debloat", "ctt", "winutil", "christitus"),
+    },
+    {
+        "key": "atualizacoes",
+        "name": "Atualizações",
+        "short": "Últimas atualizações do Windows e reinício pendente.",
+        "summary": (
+            "Atualizações lista as últimas atualizações instaladas (Win32_QuickFixEngineering) e se há reinício pendente."
+        ),
+        "safe": "Informativo; use o Windows Update para atualizar.",
+        "admin": "Não exige administrador.",
+        "readonly": "Somente leitura.",
+        "keywords": ("atualizacoes", "windows update"),
+    },
+    {
+        "key": "inicializacao",
+        "name": "Inicialização",
+        "short": "Programas que iniciam com o Windows (Run) e quarentena reversível.",
+        "summary": (
+            "Inicialização lista as entradas Run de HKCU e HKLM e permite desativar uma entrada movendo-a para "
+            "uma chave de backup reversível (nada é apagado)."
+        ),
+        "safe": "Desativar é reversível; a entrada pode ser restaurada depois.",
+        "admin": "Algumas entradas de HKLM podem exigir administrador.",
+        "readonly": "A lista é somente leitura até você clicar.",
+        "keywords": ("inicializacao", "startup"),
+    },
+    {
+        "key": "seguranca",
+        "name": "Segurança",
+        "short": "Defender, Malwarebytes, ameaças, suspeitos e VirusTotal.",
+        "summary": (
+            "Segurança mostra o estado do Defender, detecta o Malwarebytes, lista ameaças recentes e itens "
+            "suspeitos, roda a verificação heurística e consulta o VirusTotal por hash. O Open não é antivírus."
+        ),
+        "safe": "Verificações heurísticas e consultas por hash são seguras.",
+        "admin": "Verificações do Defender podem exigir administrador.",
+        "readonly": "As listas são somente leitura.",
+        "keywords": ("seguranca",),
+    },
+    {
+        "key": "vpn",
+        "name": "VPN",
+        "short": "Mullvad e Open VPN (WARP) controlados de verdade + perfis do Windows.",
+        "summary": (
+            "VPN controla o Mullvad (status, conectar/desconectar, país do relay, lockdown só leitura) e o "
+            "Cloudflare WARP/'Open VPN (grátis)' pelo CLI oficial, além dos perfis VPN do Windows e clientes "
+            "instalados. Nenhuma senha ou dado de conta é guardado."
+        ),
+        "safe": "Conectar/desconectar só acontece pelo clique; nada roda sozinho.",
+        "admin": "Normalmente não exige administrador (os serviços dos apps rodam em segundo plano).",
+        "readonly": "Status, localização e perfis são somente leitura.",
+        "keywords": ("vpn", "mullvad", "warp", "open vpn"),
+    },
+    {
+        "key": "melhoria",
+        "name": "Melhoria",
+        "short": "Inventário de hardware e recomendações de upgrade.",
+        "summary": (
+            "Melhoria analisa CPU, GPU, RAM e disco e sugere upgrades priorizados com faixas de preço estimadas e buscas nas lojas."
+        ),
+        "safe": "Apenas análise; nada é comprado.",
+        "admin": "Não exige administrador.",
+        "readonly": "Somente leitura.",
+        "keywords": ("melhoria", "upgrade"),
+    },
+    {
+        "key": "benchmark",
+        "name": "Benchmark",
+        "short": "Informações de CPU/GPU, benchmark e stress controlado.",
+        "summary": (
+            "Benchmark mostra informações estilo CPU-Z, roda benchmark single/multi de CPU, stress de CPU com "
+            "parada garantida e benchmark/stress de GPU via WebGL."
+        ),
+        "safe": "O stress termina sozinho (até 5 minutos) e há botão Parar; ele esquenta o PC.",
+        "admin": "Não exige administrador.",
+        "readonly": "As informações são somente leitura; os testes são iniciados por você.",
+        "keywords": ("benchmark", "stress"),
+    },
+    {
+        "key": "assistente",
+        "name": "Assistente",
+        "short": "Eu: respostas sobre o app e o seu PC, com dados reais.",
+        "summary": (
+            "O Assistente (eu) responde perguntas sobre o Open e sobre o estado do seu PC usando a base do app e "
+            "dados reais; com Ollama configurado, perguntas livres vão para o modelo local. O botão 'Ensina' faz "
+            "um tour guiado pelas páginas."
+        ),
+        "safe": "Perguntar é sempre seguro; eu nunca executo nada sem você clicar.",
+        "admin": "Não exige administrador.",
+        "readonly": "Somente leitura.",
+        "keywords": ("assistente", "macaquinho", "agente"),
+    },
+    {
+        "key": "personalizacao",
+        "name": "Personalização",
+        "short": "Cor de destaque, densidade e intensidade do vidro.",
+        "summary": (
+            "Personalização muda a cor de destaque, a densidade e o vidro (persistidos em settings.json)."
+        ),
+        "safe": "Ajustes visuais reversíveis.",
+        "admin": "Não exige administrador.",
+        "readonly": "Nada de sistema é alterado.",
+        "keywords": ("personalizacao", "tema", "cor de destaque"),
+    },
+    {
+        "key": "configuracoes",
+        "name": "Configurações",
+        "short": "Comportamento, energia, Ollama e relatório de diagnóstico.",
+        "summary": (
+            "Configurações ajusta intervalo de atualização, confirmação de ações destrutivas, ping, plano de "
+            "energia, servidor/modelo do Ollama e exporta o relatório de diagnóstico."
+        ),
+        "safe": "Tudo é salvo em settings.json e pode ser mudado de volta.",
+        "admin": "Mudar o plano de energia pode exigir administrador.",
+        "readonly": "O relatório de diagnóstico é um arquivo gerado por você.",
+        "keywords": ("configuracoes", "ajustes"),
+    },
+    {
+        "key": "sobre",
+        "name": "Sobre",
+        "short": "Informações, segurança e versão do Open.",
+        "summary": "Sobre mostra as informações do app, os princípios de segurança e a versão.",
+        "safe": "Informativo.",
+        "admin": "Não exige administrador.",
+        "readonly": "Somente leitura.",
+        "keywords": ("pagina sobre", "creditos", "versao do app"),
+    },
+)
+
+_ASSISTANT_LEARNING_CUES = (
+    "o que e",
+    "como usar",
+    "para que serve",
+    "explica",
+    "ensina",
+    "pergunta sobre",
+    "pagina",
+    "fala sobre",
+    "me fala",
+    "como funciona",
+)
+
+
+def assistant_guide() -> list[dict]:
+    """Base de conhecimento do app (usada pelo chat, bolhas e tour)."""
+    return [
+        {
+            "key": page["key"],
+            "name": page["name"],
+            "short": page["short"],
+            "summary": page["summary"],
+            "safe": page["safe"],
+            "admin": page["admin"],
+            "readonly": page["readonly"],
+        }
+        for page in APP_GUIDE
+    ]
+
+
+def _assistant_page_match(question: str) -> dict | None:
+    """Página citada na pergunta (a palavra-chave mais longa vence)."""
+    best = None
+    best_length = 0
+    for page in APP_GUIDE:
+        for keyword in page["keywords"]:
+            if keyword in question and len(keyword) > best_length:
+                best = page
+                best_length = len(keyword)
+    return best
+
+
+def _assistant_reply_page(page: dict) -> tuple[str, list[dict]]:
+    lines = [
+        f"{page['name']}: {page['summary']}",
+        f"Seguro: {page['safe']}",
+        f"Admin: {page['admin']}",
+        f"Leitura: {page['readonly']}",
+    ]
+    return "\n".join(lines), [
+        {"goto": page["key"], "label": f"Abrir {page['name']}"},
+        {"prompt": "ajuda", "label": "Ver todas as páginas"},
+    ]
+
+
+def _assistant_reply_help() -> tuple[str, list[dict]]:
+    lines = ["Guia do Open - todas as páginas:"]
+    for page in APP_GUIDE:
+        lines.append(f"• {page['name']}: {page['short']}")
+    lines.append(
+        "Pergunte sobre uma página específica (ex.: 'o que é Debloat?', 'pergunta sobre Memória') "
+        "ou peça ajuda com um problema (nota, RAM, disco, FPS, internet)."
+    )
+    return "\n".join(lines), [
+        {"action": "assistant_tour", "label": "Tour guiado"},
+        {"prompt": "Por que minha nota está baixa?", "label": "Minha nota"},
+        {"prompt": "Minha internet está lenta", "label": "Internet"},
+    ]
+
+
+def _assistant_reply_unknown() -> tuple[str, list[dict]]:
+    return (
+        "Só sei sobre o Open por enquanto - pergunte sobre uma página (ex.: 'o que é Debloat?') "
+        "ou digite ajuda para ver o guia completo.",
+        [
+            {"prompt": "ajuda", "label": "Ver o guia"},
+            {"prompt": "Por que minha nota está baixa?", "label": "Minha nota"},
+        ],
+    )
+
+
+def _assistant_reply_greeting() -> tuple[str, list[dict]]:
+    return (
+        "Oi! Eu sou o macaquinho do Open. Pergunte sobre uma página ou sobre o seu PC - "
+        "ou digite ajuda para o guia completo.",
+        [
+            {"prompt": "ajuda", "label": "Guia do app"},
+            {"prompt": "O que está pesando?", "label": "O que está pesando?"},
+        ],
+    )
+
+
+_ASSISTANT_REPLIES = {
+    "nota": _assistant_reply_score,
+    "ram": _assistant_reply_ram,
+    "disco": _assistant_reply_disk,
+    "processos": _assistant_reply_processes,
+    "limpeza": _assistant_reply_clean,
+    "seguranca": _assistant_reply_security,
+    "fps": _assistant_reply_fps,
+    "internet": _assistant_reply_internet,
+}
+
+
+def assistant_answer(question: str, context: dict | None = None) -> dict:
+    """Resposta curta em pt-BR: base do app, dados reais e fallback.
+
+    Devolve ``text``, ``intent``, ``source`` ("rules"), ``known`` e
+    ``suggestions`` (ações da interface: ``action``, ``goto`` ou ``prompt``).
+    Nunca executa nada.
+    """
+    context = context if isinstance(context, dict) else assistant_context()
+    normalized = _assistant_norm(question)
+    intent: str | None = None
+    known = True
+    if re.match(r"^(oi|ola|opa|bom dia|boa tarde|boa noite|e ai)\b", normalized):
+        text, suggestions = _assistant_reply_greeting()
+        intent = "saudacao"
+    else:
+        page = _assistant_page_match(normalized)
+        data_intent = _assistant_intent(normalized)
+        learning = any(cue in normalized for cue in _ASSISTANT_LEARNING_CUES)
+        if page is not None and (learning or data_intent is None or data_intent == "ajuda"):
+            text, suggestions = _assistant_reply_page(page)
+            intent = f"pagina:{page['key']}"
+        elif data_intent == "ajuda":
+            text, suggestions = _assistant_reply_help()
+            intent = "ajuda"
+        elif data_intent is not None:
+            text, suggestions = _ASSISTANT_REPLIES[data_intent](context)
+            intent = data_intent
+        else:
+            text, suggestions = _assistant_reply_unknown()
+            intent = None
+            known = False
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for suggestion in suggestions:
+        key = str(
+            suggestion.get("action")
+            or suggestion.get("goto")
+            or suggestion.get("prompt")
+            or suggestion.get("label")
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(suggestion)
+    return {
+        "text": text,
+        "intent": intent,
+        "source": "rules",
+        "known": known,
+        "suggestions": unique[:3],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Ollama (LLM local opcional): detecção curta e conversa com o contexto
+# ---------------------------------------------------------------------------
+_OLLAMA_URL_RE = re.compile(r"^https?://[^\s]+$", re.IGNORECASE)
+
+
+def _ollama_base(base_url: str | None) -> str:
+    url = str(base_url or "").strip().rstrip("/")
+    if not url:
+        return ""
+    if not _OLLAMA_URL_RE.match(url) or len(url) > 200:
+        raise ValueError("Endereço do Ollama inválido: use algo como http://localhost:11434.")
+    return url
+
+
+def ollama_models(base_url: str | None = None, timeout: float = 2.0) -> dict:
+    """Modelos do Ollama em ``/api/tags`` (timeout curto; nada é instalado).
+
+    Sem ``base_url`` usa o valor salvo em settings.json. Nunca lança para o
+    resto do app: devolve ``ok=False`` com uma explicação.
+    """
+    try:
+        url = _ollama_base(
+            base_url if base_url is not None else load_settings().get("ollama_url")
+        )
+    except ValueError as exc:
+        return {"ok": False, "models": [], "error": str(exc)}
+    if not url:
+        return {"ok": False, "models": [], "error": "Servidor Ollama não configurado."}
+    try:
+        with urllib.request.urlopen(f"{url}/api/tags", timeout=timeout) as response:
+            data = json.loads(response.read().decode("utf-8", "replace") or "{}")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return {"ok": False, "models": [], "error": f"Ollama indisponível ({exc})"[:200]}
+    models = []
+    for item in (data.get("models") or []) if isinstance(data, dict) else []:
+        if isinstance(item, dict) and item.get("name"):
+            models.append({"name": str(item["name"]), "size": item.get("size")})
+    models.sort(key=lambda item: item["name"].lower())
+    return {"ok": True, "models": models, "error": None}
+
+
+def _assistant_context_summary(context: dict) -> str:
+    """Contexto compacto em texto para o prompt do modelo local."""
+    parts: list[str] = []
+    score = context.get("score") or {}
+    if score:
+        axes = ", ".join(
+            f"{axis.get('label')} {axis.get('value')}/100"
+            for axis in score.get("axes") or []
+            if isinstance(axis, dict)
+        )
+        parts.append(f"Pontuação: {score.get('score')}/100 ({score.get('grade')}). Eixos: {axes}.")
+    ram = context.get("ram") or {}
+    if ram:
+        parts.append(
+            f"RAM: {format_percent(ram.get('percent') or 0)} de {format_bytes(ram.get('total') or 0)}; "
+            f"swap {format_percent(ram.get('swap_percent') or 0)}."
+        )
+    processes = context.get("processes") or []
+    if processes:
+        parts.append(
+            "Top processos por RAM: "
+            + ", ".join(f"{item.get('name')} {format_bytes(item.get('rss') or 0)}" for item in processes[:3])
+            + "."
+        )
+    disks = context.get("disks") or []
+    if disks:
+        parts.append(
+            "Discos: "
+            + ", ".join(f"{disk.get('mountpoint')} {format_percent(disk.get('percent') or 0)}" for disk in disks)
+            + "."
+        )
+    parts.append(f"Limpeza: {_assistant_trash_text(context)}; {_assistant_temp_text(context)}.")
+    defender = context.get("defender") or {}
+    if defender:
+        parts.append(
+            f"Defender: ativo={defender.get('enabled')}, tempo real={defender.get('realtime')}, "
+            f"assinaturas {defender.get('signature_age_days')} dia(s)."
+        )
+    ping = context.get("ping") or {}
+    if ping.get("ms") is not None:
+        parts.append(f"Latência: {ping['ms']} ms.")
+    return "\n".join(parts)
+
+
+def ollama_chat(
+    base_url: str,
+    model: str,
+    question: str,
+    context: dict,
+    timeout: float = 60.0,
+) -> dict:
+    """POST /api/chat no Ollama com o contexto do app (sem chave de API)."""
+    try:
+        url = _ollama_base(base_url)
+    except ValueError as exc:
+        return {"ok": False, "text": "", "error": str(exc)}
+    model = str(model or "").strip()
+    if not url or not model:
+        return {"ok": False, "text": "", "error": "Servidor ou modelo do Ollama não configurado."}
+    system = (
+        "Você é o assistente do Open, um otimizador de PC para Windows. "
+        "Responda em português do Brasil, curto e direto, usando os dados reais abaixo. "
+        "Nunca invente números; se faltar um dado, diga que não sabe. "
+        "Não peça senhas nem dados pessoais.\n\nDADOS DO APP:\n"
+        + _assistant_context_summary(context)
+    )
+    body = json.dumps(
+        {
+            "model": model,
+            "stream": False,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": str(question or "")[:1000]},
+            ],
+        }
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        f"{url}/api/chat",
+        data=body,
+        method="POST",
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            data = json.loads(response.read().decode("utf-8", "replace") or "{}")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return {"ok": False, "text": "", "error": f"Ollama não respondeu ({exc})"[:200]}
+    message = ((data.get("message") or {}) if isinstance(data, dict) else {}).get("content")
+    text = str(message or "").strip()
+    if not text:
+        return {"ok": False, "text": "", "error": "O modelo não devolveu texto."}
+    return {"ok": True, "text": text[:4000], "error": None}
+
+
+# ---------------------------------------------------------------------------
+# Xbox Game Bar e overlay do Turbo (janelinha sempre-no-topo)
+# ---------------------------------------------------------------------------
+GAME_BAR_KEYS = (
+    (r"System\GameConfigStore", "GameDVR_Enabled"),
+    (r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled"),
+)
+
+
+def game_bar_status() -> dict:
+    """Estado do Xbox Game Bar (registro HKCU + processo), somente leitura."""
+    winreg = _winreg()
+    values = {}
+    for subkey, name in GAME_BAR_KEYS:
+        current = _reg_read(winreg.HKEY_CURRENT_USER, subkey, name)
+        values[name] = current.get("value") if current.get("exists") else None
+    running = False
+    for proc in psutil.process_iter(["name"]):
+        try:
+            if "gamebar" in (proc.info.get("name") or "").lower():
+                running = True
+                break
+        except psutil.Error:
+            continue
+    return {
+        "enabled": values.get("GameDVR_Enabled") not in (0,),
+        "values": values,
+        "running": running,
+        "package": None,
+        "error": None,
+    }
+
+
+def game_bar_ensure() -> dict:
+    """Tenta ativar o Xbox Game Bar sem admin (registro HKCU) e avisa se faltar.
+
+    Não inicia serviços privilegiados: liga os valores do GameDVR e orienta a
+    usar Win+G. Se o app do Game Bar não estiver instalado, avisa.
+    """
+    if not IS_WINDOWS:
+        return {"ok": False, "message": "Disponível apenas no Windows.", "status": None}
+    package = ""
+    try:
+        package = _powershell(
+            "Get-AppxPackage Microsoft.XboxGamingOverlay -ErrorAction SilentlyContinue | "
+            "Select-Object -First 1 -ExpandProperty Name",
+            timeout=25,
+        )
+    except Exception:
+        package = ""
+    winreg = _winreg()
+    changed: list[str] = []
+    try:
+        for subkey, name in GAME_BAR_KEYS:
+            current = _reg_read(winreg.HKEY_CURRENT_USER, subkey, name)
+            if current.get("exists") and current.get("value"):
+                continue
+            _reg_write(winreg.HKEY_CURRENT_USER, subkey, name, winreg.REG_DWORD, 1)
+            changed.append(name)
+    except OSError as exc:
+        return {
+            "ok": False,
+            "message": f"Não foi possível ativar o Game Bar: {exc}. Pode exigir administrador.",
+            "status": game_bar_status(),
+        }
+    status = game_bar_status()
+    status["package"] = package or None
+    if not package:
+        message = (
+            "O Xbox Game Bar não foi encontrado (instale pela Microsoft Store - pode exigir admin). "
+            "O overlay do Laren continua funcionando."
+        )
+    elif changed:
+        message = (
+            f"Xbox Game Bar ativado ({', '.join(changed)}). Pressione Win+G durante o jogo; "
+            "o FPS real do jogo aparece no Game Bar."
+        )
+    else:
+        message = "Xbox Game Bar já estava ativado. Pressione Win+G durante o jogo."
+    return {"ok": bool(package), "message": message, "status": status}
+
+
+_OVERLAY_LOCK = threading.Lock()
+_OVERLAY: dict = {
+    "thread": None,
+    "stop": None,
+    "fps": None,
+    "latency": None,
+    "error": None,
+}
+
+
+def overlay_active() -> bool:
+    with _OVERLAY_LOCK:
+        thread = _OVERLAY.get("thread")
+    return bool(thread and thread.is_alive())
+
+
+def overlay_fps_update(fps) -> dict:
+    """Guarda o FPS medido pela interface (rAF) e diz se o overlay está aberto."""
+    try:
+        value = max(0.0, min(float(fps), 1000.0))
+    except (TypeError, ValueError):
+        value = None
+    with _OVERLAY_LOCK:
+        _OVERLAY["fps"] = value
+    return {"active": overlay_active()}
+
+
+def _overlay_latency_worker(stop_event: threading.Event) -> None:
+    while not stop_event.wait(3.0):
+        try:
+            value = round(ping_latency(timeout=0.5), 1)
+        except OSError:
+            value = None
+        with _OVERLAY_LOCK:
+            _OVERLAY["latency"] = value
+
+
+def _overlay_main(stop_event: threading.Event, started: threading.Event) -> None:
+    """Janela tkinter 220x70, sempre no topo, arrastável, com × para fechar."""
+    try:
+        import tkinter as tk
+    except Exception as exc:  # pragma: no cover - depende do ambiente
+        with _OVERLAY_LOCK:
+            _OVERLAY["error"] = f"tkinter indisponível: {exc}"
+        started.set()
+        return
+    root = None
+    try:
+        root = tk.Tk()
+        root.overrideredirect(True)
+        root.attributes("-topmost", True)
+        root.attributes("-alpha", 0.92)
+        width, height = 220, 70
+        screen = root.winfo_screenwidth()
+        root.geometry(f"{width}x{height}+{max(10, screen - width - 24)}+18")
+        frame = tk.Frame(root, bg="#0b0e14", highlightthickness=1, highlightbackground="#2a3348")
+        frame.pack(fill="both", expand=True)
+        title = tk.Label(
+            frame, text="Turbo · Laren", fg="#e8edf6", bg="#0b0e14",
+            font=("Segoe UI", 8, "bold"), anchor="w",
+        )
+        title.place(x=10, y=5)
+        close = tk.Label(
+            frame, text="×", fg="#8b95a7", bg="#0b0e14",
+            font=("Segoe UI", 10, "bold"), cursor="hand2",
+        )
+        close.place(x=width - 24, y=3)
+        close.bind("<Button-1>", lambda _event: stop_event.set())
+        stats = tk.Label(
+            frame, text="…", fg="#9fb0c9", bg="#0b0e14",
+            font=("Consolas", 8), justify="left", anchor="w",
+        )
+        stats.place(x=10, y=23)
+        drag_state = {"x": 0, "y": 0}
+
+        def press(event):
+            drag_state["x"], drag_state["y"] = event.x, event.y
+
+        def drag(event):
+            root.geometry(f"+{event.x_root - drag_state['x']}+{event.y_root - drag_state['y']}")
+
+        for widget in (frame, title, stats):
+            widget.bind("<ButtonPress-1>", press)
+            widget.bind("<B1-Motion>", drag)
+
+        def tick() -> None:
+            if stop_event.is_set():
+                root.destroy()
+                return
+            with _OVERLAY_LOCK:
+                fps = _OVERLAY.get("fps")
+                latency = _OVERLAY.get("latency")
+            cpu = psutil.cpu_percent(interval=None)
+            ram = psutil.virtual_memory().percent
+            fps_text = f"{fps:.0f}" if isinstance(fps, (int, float)) else "–"
+            latency_text = f"{latency:.0f}" if isinstance(latency, (int, float)) else "–"
+            stats.config(
+                text=f"FPS app {fps_text}   CPU {cpu:.0f}%   RAM {ram:.0f}%\n"
+                f"Latência {latency_text} ms"
+            )
+            root.after(1000, tick)
+
+        threading.Thread(
+            target=_overlay_latency_worker, args=(stop_event,), daemon=True
+        ).start()
+        started.set()
+        tick()
+        root.mainloop()
+    except Exception as exc:  # pragma: no cover - depende do ambiente
+        with _OVERLAY_LOCK:
+            _OVERLAY["error"] = str(exc)[:200]
+        started.set()
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
+    finally:
+        with _OVERLAY_LOCK:
+            _OVERLAY["thread"] = None
+            _OVERLAY["stop"] = None
+
+
+def overlay_start() -> dict:
+    """Abre a janelinha do Turbo (220x70, sempre no topo, arrastável)."""
+    if not IS_WINDOWS:
+        return {"ok": False, "message": "O overlay está disponível apenas no Windows."}
+    with _OVERLAY_LOCK:
+        thread = _OVERLAY.get("thread")
+        if thread and thread.is_alive():
+            return {"ok": True, "message": "O overlay do Turbo já está aberto."}
+        stop_event = threading.Event()
+        started = threading.Event()
+        _OVERLAY.update(
+            {"stop": stop_event, "fps": None, "latency": None, "error": None}
+        )
+        thread = threading.Thread(
+            target=_overlay_main,
+            args=(stop_event, started),
+            daemon=True,
+            name="turbo-overlay",
+        )
+        _OVERLAY["thread"] = thread
+        thread.start()
+    started.wait(timeout=3.0)
+    with _OVERLAY_LOCK:
+        error = _OVERLAY.get("error")
+    if error:
+        return {"ok": False, "message": f"Não foi possível abrir o overlay: {error}"}
+    if not overlay_active():
+        return {"ok": False, "message": "O overlay não iniciou (a janela não abriu)."}
+    return {"ok": True, "message": "Overlay do Turbo aberto (arraste para mover, × fecha)."}
+
+
+def overlay_stop() -> dict:
+    with _OVERLAY_LOCK:
+        stop_event = _OVERLAY.get("stop")
+    if stop_event is None:
+        return {"ok": True, "message": "O overlay não estava aberto."}
+    stop_event.set()
+    return {"ok": True, "message": "Overlay do Turbo fechado."}
 
 
 _PRIORITY_LEVELS = {
@@ -5689,3 +6915,339 @@ def format_bytes(value: float) -> str:
 
 def format_percent(value: float) -> str:
     return f"{value:.1f}%".replace(".", ",")
+
+
+# ---------------------------------------------------------------------------
+# Certificado de integridade (fingerprint do EXE em execução)
+# ---------------------------------------------------------------------------
+# O VirusTotal não emite "certificado de limpeza": mostramos o SHA-256 real do
+# arquivo em execução e o resultado público dele, sem prometer veredito.
+INTEGRITY_EXPLAIN = (
+    "O VirusTotal agrega ~70 antivírus; não existe certificado oficial de limpeza. "
+    "Este selo mostra o fingerprint do seu arquivo e o resultado público dele."
+)
+
+
+def integrity_info() -> dict:
+    """Nome, versão de arquivo, data de build e SHA-256 do EXE em execução."""
+    executable = os.path.abspath(sys.executable)
+    frozen = bool(getattr(sys, "frozen", False))
+    try:
+        stat_info = os.stat(executable)
+        size = stat_info.st_size
+        modified = datetime.fromtimestamp(stat_info.st_mtime)
+    except OSError:
+        size = None
+        modified = None
+    digest = sha256_file(executable) if os.path.isfile(executable) else ""
+    return {
+        "executable": executable,
+        "file_name": os.path.basename(executable),
+        "frozen": frozen,
+        "size_bytes": size,
+        "build_date": modified.strftime("%d/%m/%Y %H:%M") if modified else None,
+        "sha256": digest,
+        "virustotal_url": virustotal_url(digest) if digest else None,
+        "explain": INTEGRITY_EXPLAIN,
+        "error": None,
+    }
+
+
+def integrity_seal(report: dict | None) -> dict:
+    """Estado do selo a partir do relatório do VirusTotal (função pura)."""
+    if not report:
+        return {
+            "status": "unknown",
+            "label": "Ainda não consultado",
+            "detail": "Use 'Verificar no VirusTotal' para ver o resultado público.",
+        }
+    if not report.get("ok"):
+        return {
+            "status": "unknown",
+            "label": "Consulta indisponível",
+            "detail": str(report.get("error") or "")[:200],
+        }
+    if not report.get("known"):
+        return {
+            "status": "unknown",
+            "label": "Ainda não analisado no VirusTotal",
+            "detail": "Abra o link do VirusTotal e envie o arquivo.",
+        }
+    detected = int(report.get("detected") or 0)
+    total = int(report.get("total") or 0)
+    if detected <= 0:
+        return {
+            "status": "clean",
+            "label": "Sem detecções conhecidas",
+            "detail": f"0/{total} mecanismos acusaram este hash.",
+        }
+    return {
+        "status": "warn",
+        "label": f"{detected}/{total} mecanismos acusaram (provavelmente heurística de EXE empacotado)",
+        "detail": "Confira os nomes no relatório: PyInstaller costuma gerar falso positivo.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# CT Debloat (CTT WinUtil): ponto de restauração e checklist
+# ---------------------------------------------------------------------------
+CT_DEBLOAT_COMMAND = "irm christitus.com/win | iex"
+CT_DEBLOAT_SITE = "https://christitus.com/win"
+CT_RESTORE_POINT_NAME = "Open antes do CT Debloat"
+
+CT_DEBLOAT_STEPS = (
+    ("restore-point", "Criei um ponto de restauração (o botão acima ou o do CTT)"),
+    ("admin", "Abri o PowerShell como administrador"),
+    ("run", "Colei irm christitus.com/win | iex e abri o painel do CTT"),
+    ("tweaks", "Na aba Tweaks, marquei Create Restore Point e os ajustes recomendados"),
+    ("features", "Conferi a aba Features (só instalei o que preciso)"),
+    ("update", "Rodei a aba Update (Winget) para atualizar os apps"),
+    ("shutup", "Rodei O&O ShutUp10++ (opcional)"),
+    ("reboot", "Reiniciei o PC e testei os apps que uso"),
+)
+
+
+def create_restore_point() -> dict:
+    """Cria um ponto de restauração do Windows (pode exigir administrador)."""
+    if not IS_WINDOWS:
+        return {"ok": False, "message": "Disponível apenas no Windows."}
+    script = (
+        f'Checkpoint-Computer -Description "{CT_RESTORE_POINT_NAME}" '
+        "-RestorePointType MODIFY_SETTINGS"
+    )
+    try:
+        result = _run_hidden(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            timeout=180,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "message": "O Windows demorou demais para criar o ponto de restauração.",
+        }
+    if result.returncode != 0:
+        detail = " ".join(
+            (_decode_output(result.stderr) + " " + _decode_output(result.stdout)).split()
+        )[:220]
+        hint = (
+            " Execute o Open como administrador e ligue a Proteção do Sistema."
+            if not is_admin()
+            else " Verifique se a Proteção do Sistema está ativada."
+        )
+        return {
+            "ok": False,
+            "message": f"Não foi possível criar o ponto de restauração.{hint} {detail}".strip(),
+        }
+    return {
+        "ok": True,
+        "message": f'Ponto de restauração "{CT_RESTORE_POINT_NAME}" criado.',
+    }
+
+
+# ---------------------------------------------------------------------------
+# Filmes: abrir a busca do serviço escolhido (app instalado ou navegador)
+# ---------------------------------------------------------------------------
+# Nunca baixa nada: só monta a URL de BUSCA e abre o app (deep link) ou o
+# navegador padrão. O histórico fica em memória na interface.
+MOVIE_SERVICES = (
+    {
+        "key": "netflix",
+        "name": "Netflix",
+        "color": "#e50914",
+        "initial": "N",
+        "scheme": "netflix",
+        "search": "https://www.netflix.com/search?q={q}",
+    },
+    {
+        "key": "prime",
+        "name": "Prime Video",
+        "color": "#00a8e1",
+        "initial": "P",
+        "scheme": "primevideo",
+        "search": "https://www.primevideo.com/search?phrase={q}",
+    },
+    {
+        "key": "disney",
+        "name": "Disney+",
+        "color": "#113ccf",
+        "initial": "D",
+        "scheme": "disneyplus",
+        "search": "https://www.disneyplus.com/search?q={q}",
+    },
+    {
+        "key": "max",
+        "name": "Max",
+        "color": "#6a2bd9",
+        "initial": "M",
+        "scheme": "max",
+        "search": "https://play.max.com/search?q={q}",
+    },
+    {
+        "key": "youtube",
+        "name": "YouTube",
+        "color": "#ff0000",
+        "initial": "Y",
+        "scheme": "youtube",
+        "search": "https://www.youtube.com/results?search_query={q}",
+    },
+    {
+        "key": "globoplay",
+        "name": "Globoplay",
+        "color": "#e51a26",
+        "initial": "G",
+        "scheme": None,
+        "search": "https://globoplay.globo.com/busca/?q={q}",
+    },
+    {
+        "key": "star",
+        "name": "Star+",
+        "color": "#0f79af",
+        "initial": "S",
+        "scheme": None,
+        "search": "https://www.starplus.com/search?q={q}",
+        "deprecated": True,
+        "redirect": "disney",
+    },
+    {
+        "key": "nuvio",
+        "name": "Nuvio",
+        "color": "#7c3aed",
+        "initial": "Nu",
+        "scheme": None,
+        "search": None,
+        "direct": True,
+    },
+    {
+        "key": "navegador",
+        "name": "Navegador",
+        "color": "#8b95a7",
+        "initial": "B",
+        "scheme": None,
+        "search": "https://www.google.com/search?q={q}",
+    },
+)
+NUVIO_PACKAGE_URL = "https://play.google.com/store/apps/details?id=com.nuvio.app"
+_MOVIE_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*$")
+
+
+def _scheme_registered(scheme: str | None) -> bool:
+    """True quando o Windows tem um app registrado para o protocolo."""
+    if not scheme or not IS_WINDOWS:
+        return False
+    try:
+        winreg = _winreg()
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, str(scheme), 0, winreg.KEY_READ):
+            return True
+    except OSError:
+        return False
+
+
+def movie_services() -> list[dict]:
+    """Serviços de filme suportados, com cor e se o app parece instalado."""
+    items = []
+    for service in MOVIE_SERVICES:
+        items.append(
+            {
+                "key": service["key"],
+                "name": service["name"],
+                "color": service["color"],
+                "initial": service["initial"],
+                "installed": _scheme_registered(service.get("scheme")),
+                "deprecated": bool(service.get("deprecated")),
+            }
+        )
+    return items
+
+
+def movie_search_plan(service_key: str, title: str) -> dict:
+    """Monta a busca (URL de busca + app instalado) sem abrir nada."""
+    clean_title = " ".join(str(title or "").split())[:120]
+    if not clean_title:
+        return {"ok": False, "message": "Escreva o nome do filme ou série."}
+    service = next(
+        (item for item in MOVIE_SERVICES if item["key"] == str(service_key or "")), None
+    )
+    if service is None:
+        return {"ok": False, "message": "Serviço de filme desconhecido."}
+    note = None
+    target = service
+    if service.get("redirect"):
+        target = next(
+            (item for item in MOVIE_SERVICES if item["key"] == service["redirect"]), service
+        )
+        note = f"O {service['name']} foi descontinuado no Brasil; usei o {target['name']}."
+    url = target["search"].format(q=urllib.parse.quote_plus(clean_title)) if target.get("search") else None
+    scheme = target.get("scheme")
+    installed = _scheme_registered(scheme)
+    if url is None:
+        # Nuvio: não tem busca pública - copia o nome e abre o app.
+        return {
+            "ok": True,
+            "title": clean_title,
+            "requested": service["name"],
+            "service": target["name"],
+            "service_key": target["key"],
+            "url": None,
+            "scheme": None,
+            "app_installed": False,
+            "note": note,
+            "direct": True,
+            "message": f'Copiando "{clean_title}" e abrindo o {target["name"]} para procurar…',
+        }
+    return {
+        "ok": True,
+        "title": clean_title,
+        "requested": service["name"],
+        "service": target["name"],
+        "service_key": target["key"],
+        "url": url,
+        "scheme": scheme if installed else None,
+        "app_installed": installed,
+        "note": note,
+        "message": f'Procurando "{clean_title}" no {target["name"]}…',
+    }
+
+
+def open_movie_app(scheme: str) -> bool:
+    """Abre o deep link do app instalado. Retorna False se o Windows recusar."""
+    scheme = str(scheme or "").strip().lower()
+    if not IS_WINDOWS or not _MOVIE_SCHEME_RE.match(scheme):
+        return False
+    try:
+        os.startfile(f"{scheme}://")  # type: ignore[attr-defined]  # só Windows
+        return True
+    except OSError:
+        return False
+
+
+def find_nuvio_executable() -> str | None:
+    """Procura o app do Nuvio instalado no PC (somente leitura)."""
+    if not IS_WINDOWS:
+        return None
+    roots: list[str] = []
+    local = os.environ.get("LOCALAPPDATA")
+    appdata = os.environ.get("APPDATA")
+    if local:
+        roots.append(os.path.join(local, "Programs"))
+    if appdata:
+        roots.append(appdata)
+    for key in ("ProgramFiles", "ProgramFiles(x86)"):
+        value = os.environ.get(key)
+        if value:
+            roots.append(value)
+    for root in roots:
+        try:
+            if not os.path.isdir(root):
+                continue
+            for entry in os.scandir(root):
+                if "nuvio" not in entry.name.lower():
+                    continue
+                if entry.is_file() and entry.name.lower().endswith(".exe"):
+                    return entry.path
+                if entry.is_dir(follow_symlinks=False):
+                    for candidate in Path(entry.path).rglob("Nuvio*.exe"):
+                        if "uninstall" not in candidate.name.lower():
+                            return str(candidate)
+        except OSError:
+            continue
+    return None

@@ -5,9 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Open</title>
   <link rel="icon" href="icon.png">
+  <link rel="icon" type="image/svg+xml" href="monkey.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="glass-light">
+  <!-- Tela de abertura: some sozinha após o fade (removida do DOM pelo app.js) -->
+  <div class="splash" id="splash" aria-hidden="true">
+    <span class="splash-text">Iniciando</span>
+  </div>
   <!-- Definições compartilhadas: gradientes glossy e glifos (SVG inline, sem libs) -->
   <svg class="svg-defs" aria-hidden="true" focusable="false">
     <defs>
@@ -37,6 +42,9 @@
       </linearGradient>
       <linearGradient id="grad-slate" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stop-color="#cbd5e1"/><stop offset="0.55" stop-color="#64748b"/><stop offset="1" stop-color="#334155"/>
+      </linearGradient>
+      <linearGradient id="grad-banana" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#FFE066"/><stop offset="0.6" stop-color="#FFC933"/><stop offset="1" stop-color="#E8A200"/>
       </linearGradient>
 
       <symbol id="glyph-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
@@ -85,6 +93,41 @@
       <symbol id="glyph-power" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></symbol>
       <symbol id="glyph-upgrade" viewBox="0 0 24 24"><path d="M12 20V7"/><path d="M6.5 12.5L12 7l5.5 5.5"/><path d="M4 20h16"/></symbol>
       <symbol id="glyph-benchmark" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13l3.5-3.5"/><path d="M9 2h6"/><path d="M12 2v3"/></symbol>
+      <symbol id="glyph-filme" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="2"/><path d="M3.6 9L5 4.4 20.4 4l-1.4 5"/><path d="M8.4 4.8l-1 4M13.4 4.4l-1 4M18.4 4l-1 4"/><path d="M10.6 13.2l2.4 1.6-2.4 1.6z"/></symbol>
+      <!-- Laren: macaquinho do Open sentado numa banana (contorno escuro consistente) -->
+      <symbol id="glyph-macaco" viewBox="0 0 24 24">
+        <title>Laren - macaquinho do Open</title>
+        <ellipse cx="12" cy="21.9" rx="7.6" ry="1" fill="#000" opacity="0.35"/>
+        <path d="M3.5 15.5C4.2 19.8 8 21.4 12 21.4s7.8-1.6 8.5-5.9c-1.5 2.8-4.8 3.9-8.5 3.9s-7-1.1-8.5-3.9z" fill="url(#grad-banana)" stroke="#3E2723" stroke-width="0.8" stroke-linejoin="round"/>
+        <path d="M5.4 17.5c1.7 1.9 4.9 2.6 8 2.2" fill="none" stroke="#fff" stroke-opacity="0.75" stroke-width="0.6" stroke-linecap="round"/>
+        <ellipse cx="3.6" cy="15.6" rx="1" ry="1.3" fill="#7A5A1E" stroke="#3E2723" stroke-width="0.5"/>
+        <ellipse cx="20.4" cy="15.5" rx="1" ry="1.3" fill="#557A2F" stroke="#3E2723" stroke-width="0.5"/>
+        <ellipse cx="12" cy="15.5" rx="3.3" ry="2.9" fill="#A0522D" stroke="#3E2723" stroke-width="0.8"/>
+        <ellipse cx="12" cy="16" rx="1.9" ry="1.9" fill="#FFE8CC"/>
+        <ellipse cx="9.5" cy="18.5" rx="1.3" ry="0.8" fill="#8D5524" stroke="#3E2723" stroke-width="0.5"/>
+        <ellipse cx="14.5" cy="18.5" rx="1.3" ry="0.8" fill="#8D5524" stroke="#3E2723" stroke-width="0.5"/>
+        <ellipse cx="8.5" cy="15.6" rx="1" ry="0.7" fill="#8D5524" stroke="#3E2723" stroke-width="0.5" transform="rotate(-25 8.5 15.6)"/>
+        <ellipse cx="15.5" cy="15.6" rx="1" ry="0.7" fill="#8D5524" stroke="#3E2723" stroke-width="0.5" transform="rotate(25 15.5 15.6)"/>
+        <circle cx="5.2" cy="8.2" r="2.7" fill="#8D5524" stroke="#3E2723" stroke-width="0.8"/>
+        <circle cx="18.8" cy="8.2" r="2.7" fill="#8D5524" stroke="#3E2723" stroke-width="0.8"/>
+        <circle cx="5.2" cy="8.2" r="1.3" fill="#FFE8CC" stroke="#3E2723" stroke-width="0.4"/>
+        <circle cx="18.8" cy="8.2" r="1.3" fill="#FFE8CC" stroke="#3E2723" stroke-width="0.4"/>
+        <ellipse cx="12" cy="8.5" rx="6.2" ry="6" fill="#8D5524" stroke="#3E2723" stroke-width="0.9"/>
+        <path d="M11.3 2.8c-.1-1 .5-1.8 1.6-2.1-.1.9.2 1.6.8 2.1" fill="#8D5524" stroke="#3E2723" stroke-width="0.6" stroke-linejoin="round"/>
+        <ellipse cx="9.2" cy="5.2" rx="2.5" ry="1.1" fill="#fff" opacity="0.16" transform="rotate(-24 9.2 5.2)"/>
+        <circle cx="9.7" cy="9" r="2.8" fill="#FFE8CC" stroke="#3E2723" stroke-width="0.4"/>
+        <circle cx="14.3" cy="9" r="2.8" fill="#FFE8CC" stroke="#3E2723" stroke-width="0.4"/>
+        <ellipse cx="12" cy="11.2" rx="3.2" ry="2.5" fill="#FFE8CC" stroke="#3E2723" stroke-width="0.4"/>
+        <path d="M8 9.1q1 1.2 2 0" stroke="#3E2723" stroke-width="0.9" fill="none" stroke-linecap="round"/>
+        <path d="M8.3 9.7q.7.6 1.4 0" stroke="#FFE8CC" stroke-width="0.3" fill="none" stroke-linecap="round" opacity="0.9"/>
+        <path d="M14 9.1q1 1.2 2 0" stroke="#3E2723" stroke-width="0.9" fill="none" stroke-linecap="round"/>
+        <path d="M14.3 9.7q.7.6 1.4 0" stroke="#FFE8CC" stroke-width="0.3" fill="none" stroke-linecap="round" opacity="0.9"/>
+        <circle cx="7.5" cy="11.4" r="1.2" fill="#F472B6" opacity="0.9"/>
+        <circle cx="16.5" cy="11.4" r="1.2" fill="#F472B6" opacity="0.9"/>
+        <circle cx="11.2" cy="10.9" r="0.3" fill="#3E2723"/>
+        <circle cx="12.8" cy="10.9" r="0.3" fill="#3E2723"/>
+        <path d="M10.7 11.9q1.3 1.1 2.6 0" stroke="#3E2723" stroke-width="0.6" fill="none" stroke-linecap="round"/>
+      </symbol>
     </defs>
   </svg>
 
@@ -110,6 +153,10 @@
             <span class="nav-icon" data-gloss="dashboard" data-tone="red"></span>
             <span>Dashboard</span>
           </button>
+          <button class="nav-item" data-page="assistente">
+            <span class="nav-icon nav-mascot"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-macaco"/></svg></span>
+            <span>Assistente</span>
+          </button>
           <button class="nav-item" data-page="limpeza">
             <span class="nav-icon" data-gloss="limpeza" data-tone="rose"></span>
             <span>Limpeza</span>
@@ -134,6 +181,10 @@
             <span class="nav-icon" data-gloss="gamepad" data-tone="rose"></span>
             <span>Jogos</span>
           </button>
+          <button class="nav-item" data-page="filmes">
+            <span class="nav-icon" data-gloss="filme" data-tone="rose"></span>
+            <span>Filmes</span>
+          </button>
           <button class="nav-item" data-page="rede">
             <span class="nav-icon" data-gloss="rede" data-tone="blue"></span>
             <span>Rede</span>
@@ -157,6 +208,10 @@
           <button class="nav-item" data-page="debloat">
             <span class="nav-icon" data-gloss="debloat" data-tone="pink"></span>
             <span>Debloat</span>
+          </button>
+          <button class="nav-item" data-page="ctdebloat">
+            <span class="nav-icon" data-gloss="alert" data-tone="red"></span>
+            <span>CT Debloat</span>
           </button>
           <button class="nav-item" data-page="atualizacoes">
             <span class="nav-icon" data-gloss="atualizacoes" data-tone="green"></span>
@@ -203,7 +258,7 @@
 
       <div class="sidebar-footer">
         <span class="admin-badge" data-bind="admin-badge">–</span>
-        <span class="version">v2.1.0 · Windows</span>
+        <span class="version">v2.5.0 · Windows</span>
       </div>
     </aside>
 
@@ -213,9 +268,14 @@
           <h1 id="page-title">Dashboard</h1>
           <p id="page-subtitle">Visão geral do seu notebook em tempo real</p>
         </div>
-        <div class="status" id="status">
-          <span class="status-dot" id="status-dot"></span>
-          <span id="status-text">Conectando…</span>
+        <div class="topbar-side">
+          <span class="topbar-mascot" id="topbar-mascot" title="Laren - assistente do Open" aria-label="Laren - assistente do Open">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-macaco"/></svg>
+          </span>
+          <div class="status" id="status">
+            <span class="status-dot" id="status-dot"></span>
+            <span id="status-text">Conectando…</span>
+          </div>
         </div>
       </header>
 
@@ -842,6 +902,80 @@
           </div>
         </section>
 
+        <!-- ========================= Assistente ========================= -->
+        <section class="page" id="page-assistente">
+          <div class="grid">
+            <article class="card span-12 assistant-card">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="assistant-avatar" title="Laren - assistente do Open">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-macaco"/></svg>
+                  </span>
+                  <h3>Laren <em class="assistant-role">assistente do Open</em></h3>
+                </div>
+                <div class="card-tools">
+                  <span class="chip" data-bind="assistant-engine">regras locais</span>
+                  <button class="btn btn-ghost btn-sm" data-action="assistant_clear">
+                    <span class="btn-label">Limpar</span>
+                  </button>
+                </div>
+              </header>
+              <div class="assistant-chat" data-list="assistant-chat"></div>
+              <div class="assistant-chips">
+                <button class="chip-btn" data-assistant-prompt="Por que minha nota está baixa?">Por que minha nota está baixa?</button>
+                <button class="chip-btn" data-assistant-prompt="O que está pesando?">O que está pesando?</button>
+                <button class="chip-btn" data-assistant-prompt="Como melhorar FPS?">Como melhorar FPS?</button>
+                <button class="chip-btn" data-assistant-prompt="Minha internet está lenta">Minha internet está lenta</button>
+              </div>
+              <div class="assistant-input-row">
+                <textarea id="assistant-input" class="input assistant-textarea" rows="1" placeholder="Escreva o que quiser sobre o app ou seu PC..."></textarea>
+                <button class="btn btn-primary" data-action="assistant_ask">
+                  <span class="btn-label">Enviar</span>
+                </button>
+                <button class="btn btn-ghost" data-action="assistant_tour">
+                  <span class="btn-label">Ensina</span>
+                </button>
+              </div>
+              <p class="note">Respostas locais a partir dos dados do app. Com Ollama configurado, perguntas livres vão para o modelo local. Não substitui um técnico nem um antivírus.</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= Filmes ========================= -->
+        <section class="page" id="page-filmes">
+          <div class="grid">
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="filme" data-tone="rose"></span>
+                  <h3>Filmes e séries</h3>
+                </div>
+                <span class="chip">abre a busca do serviço</span>
+              </header>
+              <p class="text">Escolha o serviço, escreva o nome do filme e o Laren abre a busca - no app instalado, numa janela dentro do Open ou no navegador.</p>
+              <div class="movie-services" data-list="movie-services"></div>
+              <div class="movie-chat">
+                <span class="chat-avatar" title="Laren - assistente do Open">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-macaco"/></svg>
+                </span>
+                <div class="movie-bubble" data-bind="movie-reply">Escolha um serviço e escreva o nome do filme.</div>
+              </div>
+              <div class="assistant-input-row">
+                <input id="movie-input" class="input" type="text" placeholder="Nome do filme ou série…" autocomplete="off">
+                <label class="movie-embedded-option">
+                  <input type="checkbox" id="movie-embedded" class="toggle">
+                  <span>Abrir dentro do Open</span>
+                </label>
+                <button class="btn btn-primary" data-action="movie_search">
+                  <span class="btn-label">Buscar</span>
+                </button>
+              </div>
+              <div class="movie-history" data-list="movie-history"></div>
+              <p class="note">O app tenta abrir o aplicativo instalado; sem ele, abre a busca no navegador. Nada é baixado nem assistido pelo Open.</p>
+            </article>
+          </div>
+        </section>
+
         <!-- ========================= Rede ========================= -->
         <section class="page" id="page-rede">
           <div class="grid">
@@ -988,6 +1122,114 @@
                   <span class="btn-label">Abrir Apps e recursos</span>
                 </button>
               </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================= CT Debloat ========================= -->
+        <section class="page" id="page-ctdebloat">
+          <div class="grid">
+            <article class="card span-12">
+              <div class="alert-box ct-warning">
+                <svg class="alert-svg" viewBox="0 0 24 24"><use href="#glyph-alert"/></svg>
+                <div>
+                  <strong>Atenção: ferramenta de terceiros e debloat máximo.</strong>
+                  O CTT WinUtil (<a href="https://christitus.com/win" target="_blank" rel="noopener">christitus.com/win</a>) é feito por Chris Titus Tech, não pelo Open.
+                  Ele pode remover recursos do Windows e quebrar apps (Store, Xbox, impressão, etc.).
+                  <strong>Crie um ponto de restauração antes de rodar</strong> e leia cada opção com calma.
+                </div>
+              </div>
+            </article>
+
+            <article class="card span-6">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="lock" data-tone="amber"></span>
+                  <h3>Abrir com segurança</h3>
+                </div>
+                <span class="chip">o Open não executa o script</span>
+              </header>
+              <p class="text">O Open <strong>nunca</strong> roda o script do CTT por conta própria. Os botões só abrem o site oficial e copiam o comando para você colar no PowerShell.</p>
+              <div class="code-box">irm christitus.com/win | iex</div>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="ct_open_site">
+                  <span class="btn-label">Abrir site oficial</span>
+                </button>
+                <button class="btn btn-ghost" data-action="ct_copy_command">
+                  <span class="btn-label">Copiar comando</span>
+                </button>
+                <button class="btn btn-ghost" data-action="ct_restore_point">
+                  <span class="btn-label">Criar ponto de restauração agora</span>
+                </button>
+              </div>
+              <p class="muted" data-bind="ct-restore-note"></p>
+              <p class="note">O checkpoint usa o PowerShell (<code>Checkpoint-Computer</code>) e pode exigir administrador e a Proteção do Sistema ligada. O ponto se chama "Open antes do CT Debloat".</p>
+            </article>
+
+            <article class="card span-6">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="desempenho" data-tone="red"></span>
+                  <h3>Tutorial passo a passo</h3>
+                </div>
+              </header>
+              <ol class="step-list">
+                <li>Abra o <strong>PowerShell como administrador</strong> (Menu Iniciar → botão direito → "Terminal (Admin)").</li>
+                <li>Cole o comando <code>irm christitus.com/win | iex</code> e pressione Enter (o Open não faz isso por você).</li>
+                <li>No painel do CTT, comece pela aba <strong>Tweaks</strong> marcando <strong>Create Restore Point</strong> primeiro.</li>
+                <li>Use as abas descritas abaixo com calma e leia a explicação de cada opção no próprio painel.</li>
+                <li>Finalize com <strong>Run O&amp;O ShutUp10++</strong> (opcional) e <strong>reinicie</strong> o PC.</li>
+              </ol>
+              <p class="note">Se algo quebrar depois, use a Restauração do Sistema com o ponto "Open antes do CT Debloat".</p>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="apps" data-tone="purple"></span>
+                  <h3>Abas do CTT WinUtil</h3>
+                </div>
+              </header>
+              <div class="ct-tabs">
+                <div class="ct-tab">
+                  <h4>Install</h4>
+                  <p>Instala programas úteis com Winget (navegador, 7-Zip, VLC, Discord...). Selecione o que você realmente usa - nada é instalado sozinho.</p>
+                </div>
+                <div class="ct-tab">
+                  <h4>Tweaks</h4>
+                  <p>Os ajustes do Windows. Recomendados para começar (marque <strong>Create Restore Point</strong> antes de tudo):</p>
+                  <ul class="hint-list">
+                    <li><strong>Create Restore Point</strong> - cria o ponto de restauração (faça primeiro!).</li>
+                    <li><strong>Disable Telemetry</strong> - reduz o envio de dados de uso para a Microsoft.</li>
+                    <li><strong>Disable Bing Search</strong> - tira os resultados da web da busca do Menu Iniciar.</li>
+                    <li><strong>Disable Consumer Features</strong> - evita que o Windows reinstale apps sugeridos.</li>
+                    <li><strong>Disable Activity History</strong> - desliga o histórico de atividades da conta.</li>
+                    <li><strong>Disable Location Tracking</strong> - desliga o rastreamento de localização.</li>
+                    <li><strong>Enable Long Paths</strong> - permite caminhos de arquivo com mais de 260 caracteres.</li>
+                    <li><strong>Set Services to Manual</strong> - deixa serviços não essenciais sob demanda (use com cuidado em impressoras).</li>
+                  </ul>
+                </div>
+                <div class="ct-tab">
+                  <h4>Features</h4>
+                  <p>Recursos opcionais do Windows. Costuma valer instalar .NET Framework antigo (compatibilidade com programas velhos) e o que algum app específico seu pedir. Evite remover recursos que você usa.</p>
+                </div>
+                <div class="ct-tab">
+                  <h4>Update</h4>
+                  <p>Atualiza os apps instalados via Winget. É o uso mais seguro da ferramenta - roda depois dos tweaks.</p>
+                </div>
+              </div>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="check-square" data-tone="green"></span>
+                  <h3>Checklist do CT Debloat</h3>
+                </div>
+                <span class="chip" data-bind="ct-checklist-count">0/0</span>
+              </header>
+              <p class="text">Marque conforme faz. Ele fica salvo nas configurações para continuar depois.</p>
+              <div class="ct-checklist" data-list="ct-checklist"></div>
             </article>
           </div>
         </section>
@@ -1176,6 +1418,35 @@
               <p class="note">Cada item tem um atalho para a configuração oficial do Windows - o OpenOptimizer não altera essas configurações.</p>
             </article>
 
+            <article class="card span-12" id="integrity-card">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="shield" data-tone="green"></span>
+                  <h3>Certificado de integridade</h3>
+                </div>
+                <span class="vpn-status off" id="integrity-seal">não consultado</span>
+              </header>
+              <div class="info-grid">
+                <div class="info"><span>Arquivo em execução</span><strong data-bind="integrity-file">–</strong></div>
+                <div class="info"><span>Versão do app</span><strong data-bind="integrity-version">–</strong></div>
+                <div class="info"><span>Data de build</span><strong data-bind="integrity-date">–</strong></div>
+              </div>
+              <div class="hash-row">
+                <code class="hash-text" data-bind="integrity-hash">–</code>
+                <button class="btn btn-ghost btn-sm" data-action="integrity_copy"><span class="btn-label">Copiar</span></button>
+              </div>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="integrity_check">
+                  <span class="btn-label">Verificar no VirusTotal</span>
+                </button>
+                <button class="btn btn-ghost" data-action="integrity_open">
+                  <span class="btn-label">Ver no VirusTotal</span>
+                </button>
+              </div>
+              <div class="stack" data-list="integrity-engines"></div>
+              <p class="muted" data-bind="integrity-explain">O VirusTotal agrega ~70 antivírus; não existe certificado oficial de limpeza. Este selo mostra o fingerprint do seu arquivo e o resultado público dele.</p>
+            </article>
+
             <article class="card span-12">
               <header class="card-head">
                 <div class="card-title">
@@ -1339,6 +1610,16 @@
                 <button class="swatch" data-setting="accent" data-value="azul"><span class="swatch-dot accent-blue"></span>Azul</button>
                 <button class="swatch" data-setting="accent" data-value="verde"><span class="swatch-dot accent-green"></span>Verde</button>
                 <button class="swatch" data-setting="accent" data-value="roxo"><span class="swatch-dot accent-purple"></span>Roxo</button>
+                <button class="swatch" data-setting="accent" data-value="rosa"><span class="swatch-dot accent-rose"></span>Rosa</button>
+                <button class="swatch" data-setting="accent" data-value="laranja"><span class="swatch-dot accent-orange"></span>Laranja</button>
+                <button class="swatch" data-setting="accent" data-value="amarelo"><span class="swatch-dot accent-yellow"></span>Amarelo</button>
+                <button class="swatch" data-setting="accent" data-value="ciano"><span class="swatch-dot accent-cyan"></span>Ciano</button>
+                <button class="swatch" data-setting="accent" data-value="teal"><span class="swatch-dot accent-teal"></span>Verde-água</button>
+                <label class="swatch swatch-custom">
+                  <span class="swatch-dot" data-accent-dot></span>
+                  Personalizada
+                  <input type="color" id="setting-accent-custom" value="#e11d48" aria-label="Cor personalizada">
+                </label>
               </div>
               <p class="note">Aplicada em toda a interface via variável CSS e salva em %APPDATA%\OtimizadorPC\settings.json.</p>
             </article>
@@ -1397,6 +1678,25 @@
                 <span>Mostrar ping no dashboard</span>
                 <input type="checkbox" id="setting-ping" class="toggle">
               </label>
+              <label class="setting-row">
+                <span>Mostrar o Laren na tela</span>
+                <input type="checkbox" id="setting-mascot-show" class="toggle">
+              </label>
+              <label class="setting-row">
+                <span>Laren explica as páginas</span>
+                <input type="checkbox" id="setting-mascot-explain" class="toggle">
+              </label>
+              <div class="setting-row">
+                <span>Posição do Laren</span>
+                <button class="btn btn-ghost btn-sm" data-action="mascot_reset_position">
+                  <span class="btn-label">Redefinir posição do Laren</span>
+                </button>
+              </div>
+              <label class="setting-row">
+                <span>FPS nos jogos (Game Bar + overlay no Turbo)</span>
+                <input type="checkbox" id="setting-game-fps" class="toggle">
+              </label>
+              <p class="muted-inline">O FPS do jogo em si aparece com Win+G (Game Bar); este overlay mostra o desempenho do sistema durante o jogo.</p>
               <label class="setting-row setting-column">
                 <span>Chave de API do VirusTotal <em class="muted-inline">(opcional - salva localmente em texto puro)</em></span>
                 <span class="key-row">
@@ -1409,6 +1709,19 @@
                   </button>
                 </span>
                 <span class="muted-inline" data-bind="vt-key-state">–</span>
+              </label>
+              <label class="setting-row setting-column">
+                <span>Ollama <em class="muted-inline">(LLM local opcional - ex.: http://localhost:11434)</em></span>
+                <span class="key-row">
+                  <input class="input" id="setting-ollama-url" type="text" placeholder="http://localhost:11434" autocomplete="off">
+                  <select id="setting-ollama-model" class="select">
+                    <option value="">(nenhum modelo)</option>
+                  </select>
+                  <button class="btn btn-ghost btn-sm" data-action="ollama_refresh">
+                    <span class="btn-label">Buscar modelos</span>
+                  </button>
+                </span>
+                <span class="muted-inline" data-bind="ollama-state">Sem servidor configurado (o Laren usa só as regras locais).</span>
               </label>
             </article>
 
@@ -1694,7 +2007,7 @@
                   <span class="card-icon" data-gloss="sobre" data-tone="red"></span>
                   <h3>Open</h3>
                 </div>
-                <span class="chip">v2.4.0</span>
+                <span class="chip">v2.5.0</span>
               </header>
               <p class="text">
                 Utilitário de manutenção gratuito para Windows 10/11 com interface
@@ -1712,7 +2025,7 @@
                 <div class="info"><span>Empacotamento</span><strong>PyInstaller (um EXE)</strong></div>
                 <div class="info"><span>Idioma</span><strong>Português do Brasil</strong></div>
                 <div class="info"><span>Privilégios</span><strong data-bind="admin-badge">–</strong></div>
-                <div class="info"><span>Versão</span><strong>2.4.0</strong></div>
+                <div class="info"><span>Versão</span><strong>2.5.0</strong></div>
               </div>
             </article>
 
@@ -1737,6 +2050,17 @@
         </section>
       </div>
     </main>
+  </div>
+
+  <button class="walking-mascot" id="walking-mascot" type="button" aria-label="Laren - abrir o assistente" title="Laren - assistente do Open">
+    <span class="mascot-step">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-macaco"/></svg>
+    </span>
+  </button>
+
+  <div class="mascot-bubble" id="mascot-bubble" hidden>
+    <span class="mascot-bubble-text" data-bind="mascot-bubble-text"></span>
+    <button class="mascot-bubble-more" type="button" data-action="mascot_more">Saiba mais</button>
   </div>
 
   <div class="toasts" id="toasts"></div>

@@ -26,6 +26,31 @@ const ACCENTS = {
     soft: 'rgba(124, 58, 237, 0.16)', border: 'rgba(139, 92, 246, 0.32)',
     glow: 'rgba(124, 58, 237, 0.30)', glowWeak: 'rgba(124, 58, 237, 0.12)',
   },
+  rosa: {
+    accent: '#ec4899', hover: '#f472b6', deep: '#be185d',
+    soft: 'rgba(236, 72, 153, 0.14)', border: 'rgba(244, 114, 182, 0.30)',
+    glow: 'rgba(236, 72, 153, 0.30)', glowWeak: 'rgba(236, 72, 153, 0.12)',
+  },
+  laranja: {
+    accent: '#f97316', hover: '#fb923c', deep: '#c2410c',
+    soft: 'rgba(249, 115, 22, 0.14)', border: 'rgba(251, 146, 60, 0.30)',
+    glow: 'rgba(249, 115, 22, 0.30)', glowWeak: 'rgba(249, 115, 22, 0.12)',
+  },
+  amarelo: {
+    accent: '#d97706', hover: '#f59e0b', deep: '#a16207',
+    soft: 'rgba(217, 119, 6, 0.14)', border: 'rgba(245, 158, 11, 0.30)',
+    glow: 'rgba(217, 119, 6, 0.30)', glowWeak: 'rgba(217, 119, 6, 0.12)',
+  },
+  ciano: {
+    accent: '#0891b2', hover: '#22d3ee', deep: '#0e7490',
+    soft: 'rgba(8, 145, 178, 0.14)', border: 'rgba(34, 211, 238, 0.30)',
+    glow: 'rgba(8, 145, 178, 0.30)', glowWeak: 'rgba(8, 145, 178, 0.12)',
+  },
+  teal: {
+    accent: '#0d9488', hover: '#2dd4bf', deep: '#0f766e',
+    soft: 'rgba(13, 148, 136, 0.14)', border: 'rgba(45, 212, 191, 0.30)',
+    glow: 'rgba(13, 148, 136, 0.30)', glowWeak: 'rgba(13, 148, 136, 0.12)',
+  },
 };
 
 const settings = {
@@ -39,6 +64,13 @@ const settings = {
   virustotal_configured: false,
   mullvad_connect_on_start: false,
   performance_mode: false,
+  mascot_show: true,
+  mascot_explain: true,
+  game_fps: false,
+  ollama_url: '',
+  ollama_model: '',
+  mascot_x: -1,
+  mascot_y: -1,
 };
 
 const state = {
@@ -70,6 +102,17 @@ const state = {
   vtResults: new Map(),
   benchmark: null,
   stress: { timer: null, history: [], running: false, lastTempAt: 0 },
+  chat: [],
+  chatBusy: false,
+  guide: null,
+  tour: null,
+  overlayFpsTimer: null,
+  overlayFpsRunning: false,
+  ctSteps: null,
+  ctDone: null,
+  movieServices: [],
+  movieService: 'netflix',
+  movieHistory: [],
   gpu: { running: false, mode: null, raf: 0, startTime: 0, lastSecond: 0, fpsHistory: [], frameTimes: [], program: null, gl: null, uniforms: {}, renderer: '' },
 };
 
@@ -89,7 +132,10 @@ const PAGE_META = {
   inicializacao: ['Inicialização', 'Entradas Run de HKCU e HKLM (somente leitura)'],
   seguranca: ['Segurança', 'Defender, Malwarebytes, ameaças e suspeitos'],
   vpn: ['VPN', 'Conexões VPN do Windows e controle do Mullvad'],
+  assistente: ['Assistente', 'Laren: perguntas sobre o app e o seu PC'],
+  ctdebloat: ['CT Debloat', 'CTT WinUtil: debloat máximo com aviso de risco'],
   jogos: ['Jogos', 'Biblioteca do Hydra Launcher (somente leitura) e Turbo'],
+  filmes: ['Filmes', 'Busca em apps de filmes e séries pelo Laren'],
   melhoria: ['Melhoria', 'Análise do hardware e recomendações de upgrade'],
   benchmark: ['Benchmark', 'Informações, benchmark e stress de CPU/GPU'],
   personalizacao: ['Personalização', 'Cor de destaque, densidade e vidro'],
@@ -108,6 +154,10 @@ const PAGE_LOADERS = {
   inicializacao: loadStartup,
   seguranca: loadSecurity,
   vpn: loadVpn,
+  assistente: loadAssistente,
+  filmes: loadFilmes,
+  ctdebloat: loadCtDebloat,
+  configuracoes: loadOllamaModels,
   jogos: loadJogos,
   melhoria: loadMelhoria,
   benchmark: loadBenchmark,
@@ -141,6 +191,19 @@ const ACTION_LABELS = {
   vpn_mullvad_location: 'Aplicando…',
   vpn_warp_connect: 'Conectando…',
   vpn_warp_disconnect: 'Desconectando…',
+  assistant_ask: 'Pensando…',
+  assistant_tour: 'Iniciando…',
+  assistant_clear: 'Limpando…',
+  ollama_refresh: 'Buscando…',
+  mascot_more: 'Abrindo…',
+  mascot_reset_position: 'Redefinindo…',
+  ct_open_site: 'Abrindo…',
+  ct_copy_command: 'Copiando…',
+  ct_restore_point: 'Criando…',
+  movie_search: 'Buscando…',
+  integrity_check: 'Consultando…',
+  integrity_open: 'Abrindo…',
+  integrity_copy: 'Copiando…',
   boost_measure: 'Medindo…',
   boost_latency: 'Medindo…',
   boost_apply: 'Aplicando…',
@@ -328,6 +391,33 @@ function hexToRgba(hex, alpha) {
   const num = parseInt(full, 16);
   if (Number.isNaN(num) || full.length !== 6) return `rgba(244, 63, 94, ${alpha})`;
   return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
+}
+
+function mixHex(hex, target, amount) {
+  const value = String(hex || '').replace('#', '');
+  const full = value.length === 3 ? value.split('').map((c) => c + c).join('') : value;
+  const num = parseInt(full, 16);
+  const tone = parseInt(String(target || 'ffffff'), 16);
+  if (Number.isNaN(num) || full.length !== 6) return '#e11d48';
+  const channels = [16, 8, 0].map((shift) => {
+    const base = (num >> shift) & 255;
+    const other = (tone >> shift) & 255;
+    return Math.round(base + (other - base) * amount);
+  });
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function paletteFromHex(hex) {
+  const accent = /^#[0-9a-f]{6}$/i.test(String(hex || '')) ? hex : '#e11d48';
+  return {
+    accent,
+    hover: mixHex(accent, 'ffffff', 0.3),
+    deep: mixHex(accent, '000000', 0.32),
+    soft: hexToRgba(accent, 0.14),
+    border: hexToRgba(accent, 0.32),
+    glow: hexToRgba(accent, 0.30),
+    glowWeak: hexToRgba(accent, 0.12),
+  };
 }
 
 /* ---------------------------------------------------------------- ícones glossy */
@@ -1293,6 +1383,52 @@ async function runAction(name, button) {
         await loadBoost();
         return result;
       });
+    case 'assistant_ask':
+      return askAssistant();
+    case 'assistant_tour':
+      return startTour();
+    case 'assistant_clear':
+      return clearChat();
+    case 'ollama_refresh':
+      return loadOllamaModels(true);
+    case 'mascot_more': {
+      const bubble = document.getElementById('mascot-bubble');
+      const page = bubble?.dataset.page || 'dashboard';
+      hidePageBubble();
+      navigate('assistente');
+      return askAssistant(`o que é a página ${PAGE_META[page]?.[0] || page}?`);
+    }
+    case 'mascot_reset_position': {
+      window.dispatchEvent(new CustomEvent('laren-reset'));
+      const result = await persistSettings({ mascot_x: -1, mascot_y: -1 });
+      if (result?.ok !== false) toast('Posição do Laren redefinida.', 'success');
+      return result;
+    }
+    case 'ct_open_site':
+      return invoke('ct_open_site');
+    case 'ct_copy_command':
+      return invoke('ct_copy_command');
+    case 'ct_restore_point':
+      return invoke('ct_restore_point');
+    case 'hydra_turbo': {
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS.hydra_turbo())) return;
+      const result = await invoke('hydra_turbo');
+      if (result?.overlay) startOverlayFpsReporting();
+      return result;
+    }
+    case 'hydra_turbo_restore': {
+      const result = await invoke('hydra_turbo_restore');
+      stopOverlayFpsReporting();
+      return result;
+    }
+    case 'movie_search':
+      return sendMovieSearch();
+    case 'integrity_check':
+      return checkIntegrity();
+    case 'integrity_open':
+      return invoke('integrity_open');
+    case 'integrity_copy':
+      return copyIntegrityHash();
     case 'heuristic_scan':
       return loadHeuristic();
     case 'quarantine_startup': {
@@ -1362,7 +1498,10 @@ async function runAction(name, button) {
 
 /* -------------------------------------------------------------- configurações */
 function applySettings() {
-  const palette = ACCENTS[settings.accent] || ACCENTS.vermelho;
+  const palette =
+    settings.accent === 'personalizado'
+      ? paletteFromHex(settings.accent_custom)
+      : ACCENTS[settings.accent] || ACCENTS.vermelho;
   const root = document.documentElement.style;
   root.setProperty('--accent', palette.accent);
   root.setProperty('--accent-hover', palette.hover);
@@ -1378,6 +1517,12 @@ function applySettings() {
   document.querySelectorAll('[data-setting="accent"]').forEach((element) => {
     element.classList.toggle('active', element.dataset.value === settings.accent);
   });
+  const customDot = document.querySelector('[data-accent-dot]');
+  if (customDot) customDot.style.background = settings.accent_custom || '#e11d48';
+  const customInput = document.getElementById('setting-accent-custom');
+  if (customInput && document.activeElement !== customInput) {
+    customInput.value = settings.accent_custom || '#e11d48';
+  }
   const interval = document.getElementById('setting-interval');
   if (interval) interval.value = String(settings.refresh_interval);
   const density = document.getElementById('setting-density');
@@ -1393,6 +1538,17 @@ function applySettings() {
   document.body.classList.toggle('performance-mode', Boolean(settings.performance_mode));
   const performanceToggle = document.getElementById('setting-performance-mode');
   if (performanceToggle) performanceToggle.checked = Boolean(settings.performance_mode);
+  const mascotShow = document.getElementById('setting-mascot-show');
+  if (mascotShow) mascotShow.checked = Boolean(settings.mascot_show);
+  const mascotExplain = document.getElementById('setting-mascot-explain');
+  if (mascotExplain) mascotExplain.checked = Boolean(settings.mascot_explain);
+  const gameFps = document.getElementById('setting-game-fps');
+  if (gameFps) gameFps.checked = Boolean(settings.game_fps);
+  const ollamaUrl = document.getElementById('setting-ollama-url');
+  if (ollamaUrl && document.activeElement !== ollamaUrl) ollamaUrl.value = settings.ollama_url || '';
+  const walking = document.getElementById('walking-mascot');
+  if (walking) walking.hidden = !settings.mascot_show;
+  if (!settings.mascot_explain) hidePageBubble();
   updateVtKeyState();
   restartPolling();
   requestAnimationFrame(redrawCanvases);
@@ -1451,6 +1607,26 @@ function setupSettings() {
     } else if (target.id === 'setting-performance-mode') {
       settings.performance_mode = Boolean(target.checked);
       patch = { performance_mode: settings.performance_mode };
+    } else if (target.id === 'setting-mascot-show') {
+      settings.mascot_show = Boolean(target.checked);
+      patch = { mascot_show: settings.mascot_show };
+    } else if (target.id === 'setting-mascot-explain') {
+      settings.mascot_explain = Boolean(target.checked);
+      patch = { mascot_explain: settings.mascot_explain };
+    } else if (target.id === 'setting-game-fps') {
+      settings.game_fps = Boolean(target.checked);
+      patch = { game_fps: settings.game_fps };
+      if (settings.game_fps) ensureGameBar();
+    } else if (target.id === 'setting-ollama-url') {
+      settings.ollama_url = target.value.trim();
+      patch = { ollama_url: settings.ollama_url };
+    } else if (target.id === 'setting-ollama-model') {
+      settings.ollama_model = target.value;
+      patch = { ollama_model: settings.ollama_model };
+    } else if (target.id === 'setting-accent-custom') {
+      settings.accent = 'personalizado';
+      settings.accent_custom = target.value;
+      patch = { accent: 'personalizado', accent_custom: settings.accent_custom };
     } else if (target.id === 'setting-density') {
       settings.density = target.value;
       patch = { density: settings.density };
@@ -1461,6 +1637,7 @@ function setupSettings() {
     if (!patch) return;
     applySettings();
     persistSettings(patch);
+    if (target.id === 'setting-ollama-url') loadOllamaModels();
   });
 }
 
@@ -2091,6 +2268,7 @@ function renderMalwarebytes(mb, error) {
 
 async function loadSecurity() {
   if (!state.api) return;
+  loadIntegrity();
   setList('threat-list', skeletonLines(3));
   setList('suspicious-list', skeletonLines(3));
   const heuristicList = document.querySelector('[data-list="heuristic-list"]');
@@ -2415,6 +2593,660 @@ function renderBoostSystem(status) {
   setText('boost-backup-chip', backups.length ? `backup: ${backups.join(' + ')}` : 'sem backup');
   const restore = document.querySelector('[data-action="boost_restore"]');
   if (restore) restore.disabled = backups.length === 0;
+}
+
+/* -------------------------------------------------------------- assistente */
+const TOUR_PAGES = [
+  'dashboard',
+  'limpeza',
+  'memoria',
+  'processos',
+  'rede',
+  'seguranca',
+  'vpn',
+  'benchmark',
+  'boost',
+  'melhoria',
+  'configuracoes',
+];
+
+function mascotSvg() {
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph-macaco"/></svg>';
+}
+
+function welcomeChat() {
+  return {
+    role: 'bot',
+    source: 'rules',
+    text:
+      'Oi! Eu sou o Laren, o macaquinho do Open. Eu conheço todas as páginas do app e leio os dados reais da sua máquina. ' +
+      'Pergunte algo, use os chips ou digite "ajuda".',
+    suggestions: [
+      { action: 'assistant_tour', label: 'Tour guiado' },
+      { prompt: 'ajuda', label: 'Guia do app' },
+    ],
+  };
+}
+
+function pushChat(message) {
+  state.chat.push(message);
+  while (state.chat.length > 50) state.chat.shift();
+}
+
+function chatMessageHtml(message) {
+  const isBot = message.role === 'bot';
+  const suggestions = (message.suggestions || [])
+    .map((item) => {
+      if (item.goto) {
+        return `<button class="btn btn-ghost btn-sm" data-goto="${esc(item.goto)}"><span class="btn-label">${esc(item.label)}</span></button>`;
+      }
+      if (item.prompt) {
+        return `<button class="btn btn-ghost btn-sm" data-assistant-prompt="${esc(item.prompt)}"><span class="btn-label">${esc(item.label)}</span></button>`;
+      }
+      return `<button class="btn btn-ghost btn-sm" data-action="${esc(item.action)}"><span class="btn-label">${esc(item.label)}</span></button>`;
+    })
+    .join('');
+  const tour = message.tour
+    ? `<div class="tour-controls">
+        <button class="btn btn-ghost btn-sm" data-tour="prev" ${message.tour.index === 0 ? 'disabled' : ''}><span class="btn-label">Anterior</span></button>
+        <button class="btn btn-primary btn-sm" data-tour="next"><span class="btn-label">${message.tour.index + 1 >= message.tour.total ? 'Concluir' : 'Próximo'}</span></button>
+        <button class="btn btn-ghost btn-sm" data-tour="exit"><span class="btn-label">Sair</span></button>
+      </div>`
+    : '';
+  const source =
+    isBot && message.source
+      ? `<span class="chat-source">${message.source === 'ollama' ? `Ollama · ${esc(message.model || 'modelo local')}` : 'regras locais'}</span>`
+      : '';
+  return `<div class="chat-msg ${message.role}${message.pending ? ' pending' : ''}">
+    ${isBot ? `<span class="chat-avatar" title="Laren - assistente do Open">${mascotSvg()}</span>` : ''}
+    <div class="chat-bubble">
+      <div class="chat-text">${esc(message.text).replace(/\n/g, '<br>')}</div>
+      ${suggestions ? `<div class="chat-suggestions">${suggestions}</div>` : ''}
+      ${tour}
+      ${source}
+    </div>
+  </div>`;
+}
+
+function renderChat() {
+  setList('assistant-chat', state.chat.map(chatMessageHtml).join(''));
+  const chat = document.querySelector('.assistant-chat');
+  if (chat) chat.scrollTop = chat.scrollHeight;
+}
+
+async function askAssistant(question) {
+  if (!state.api || state.chatBusy) return;
+  const input = document.getElementById('assistant-input');
+  const text = String(question ?? input?.value ?? '').trim();
+  if (!text) return;
+  if (input && question === undefined) {
+    input.value = '';
+    resizeAssistantInput();
+  }
+  pushChat({ role: 'user', text });
+  pushChat({ role: 'bot', text: 'Pensando com os dados do PC…', pending: true });
+  state.chatBusy = true;
+  renderChat();
+  try {
+    const result = await state.api.assistant_ask(text);
+    const last = state.chat[state.chat.length - 1];
+    if (!last || last.role !== 'bot') return;
+    last.pending = false;
+    last.text = result?.text || result?.message || 'Não consegui responder agora.';
+    last.source = result?.source || 'rules';
+    last.model = result?.model || null;
+    last.suggestions = result?.suggestions || [];
+    setText(
+      'assistant-engine',
+      last.source === 'ollama' ? `Ollama · ${last.model || 'modelo local'}` : 'regras locais',
+    );
+    if (result?.ok === false) toast(last.text, 'error');
+  } catch (error) {
+    const last = state.chat[state.chat.length - 1];
+    if (last && last.role === 'bot') {
+      last.pending = false;
+      last.text = `Falha ao responder: ${error}`;
+    }
+  } finally {
+    state.chatBusy = false;
+    renderChat();
+  }
+}
+
+function clearChat() {
+  state.chat = [];
+  pushChat(welcomeChat());
+  renderChat();
+  toast('Conversa limpa.', 'success');
+}
+
+function resizeAssistantInput() {
+  const input = document.getElementById('assistant-input');
+  if (!input) return;
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight || 38, 140)}px`;
+}
+
+async function ensureGuide() {
+  if (state.guide) return state.guide;
+  if (!state.api) return [];
+  try {
+    const result = await state.api.assistant_guide();
+    state.guide = result?.pages || [];
+  } catch (error) {
+    state.guide = [];
+  }
+  return state.guide;
+}
+
+async function loadAssistente() {
+  if (!state.chat.length) pushChat(welcomeChat());
+  renderChat();
+  ensureGuide();
+  const input = document.getElementById('assistant-input');
+  if (input) input.focus();
+}
+
+function showTourStep() {
+  if (!state.tour) return;
+  const { order, index } = state.tour;
+  clearTourHighlight();
+  const key = order[index];
+  const navButton = document.querySelector(`.nav-item[data-page="${key}"]`);
+  if (navButton) {
+    navButton.classList.add('tour-highlight');
+    navButton.scrollIntoView({ block: 'nearest' });
+  }
+  const page = (state.guide || []).find((item) => item.key === key) || { name: key };
+  pushChat({
+    role: 'bot',
+    source: 'rules',
+    text: `Tour ${index + 1}/${order.length} · ${page.name}\n${page.summary || page.short || ''}`,
+    tour: { index, total: order.length },
+  });
+  renderChat();
+}
+
+async function startTour() {
+  await ensureGuide();
+  state.tour = { order: TOUR_PAGES.slice(), index: 0 };
+  showTourStep();
+}
+
+function tourNext() {
+  if (!state.tour) return;
+  if (state.tour.index + 1 >= state.tour.order.length) {
+    finishTour();
+    return;
+  }
+  state.tour.index += 1;
+  showTourStep();
+}
+
+function tourPrev() {
+  if (!state.tour || state.tour.index === 0) return;
+  state.tour.index -= 1;
+  showTourStep();
+}
+
+function clearTourHighlight() {
+  document.querySelectorAll('.nav-item.tour-highlight').forEach((item) => item.classList.remove('tour-highlight'));
+}
+
+function finishTour() {
+  clearTourHighlight();
+  state.tour = null;
+  pushChat({
+    role: 'bot',
+    source: 'rules',
+    text:
+      'Tour concluído! Você viu as principais páginas. Tarefas seguras para começar: reanalisar a nota no Dashboard, ' +
+      'limpar temporários na Limpeza (com confirmação), medir o DNS no Boost e conferir o Defender na Segurança.',
+    suggestions: [
+      { goto: 'dashboard', label: 'Abrir Dashboard' },
+      { goto: 'limpeza', label: 'Ir para Limpeza' },
+      { goto: 'boost', label: 'Medir no Boost' },
+    ],
+  });
+  renderChat();
+}
+
+function tourExit() {
+  clearTourHighlight();
+  state.tour = null;
+  pushChat({ role: 'bot', source: 'rules', text: 'Tour encerrado. É só pedir "Ensina" de novo quando quiser.' });
+  renderChat();
+}
+
+/* ------------------------------------------------------- Laren pela tela */
+let pageBubbleTimer = null;
+
+function hidePageBubble() {
+  const bubble = document.getElementById('mascot-bubble');
+  if (bubble) bubble.hidden = true;
+  if (pageBubbleTimer) {
+    clearTimeout(pageBubbleTimer);
+    pageBubbleTimer = null;
+  }
+}
+
+async function showPageBubble(page) {
+  if (!settings.mascot_explain || state.tour) return;
+  const bubble = document.getElementById('mascot-bubble');
+  if (!bubble) return;
+  const guide = await ensureGuide();
+  const entry = (guide || []).find((item) => item.key === page);
+  if (!entry) return;
+  setText('mascot-bubble-text', entry.short);
+  bubble.dataset.page = page;
+  bubble.classList.toggle('static', Boolean(settings.performance_mode));
+  bubble.hidden = false;
+  if (pageBubbleTimer) clearTimeout(pageBubbleTimer);
+  pageBubbleTimer = setTimeout(hidePageBubble, 6000);
+}
+
+function anyModalOpen() {
+  return Boolean(document.querySelector('.modal-backdrop:not([hidden]), [data-modal]:not([hidden])'));
+}
+
+function setupWalkingMascot() {
+  const mascot = document.getElementById('walking-mascot');
+  if (!mascot) return;
+  const size = 60;
+  const clampPosition = (valueX, valueY) => ({
+    x: Math.max(8, Math.min(valueX, window.innerWidth - size - 8)),
+    y: Math.max(8, Math.min(valueY, window.innerHeight - size - 8)),
+  });
+  const defaultPosition = () =>
+    clampPosition(window.innerWidth - size - 28, window.innerHeight - size - 28);
+  const savedX = Number(settings.mascot_x);
+  const savedY = Number(settings.mascot_y);
+  const saved =
+    Number.isFinite(savedX) && savedX >= 0 && Number.isFinite(savedY) && savedY >= 0
+      ? clampPosition(savedX, savedY)
+      : defaultPosition();
+  let x = saved.x;
+  let y = saved.y;
+  let dragging = false;
+  let dragMoved = false;
+  const place = (animate = true) => {
+    mascot.classList.toggle('no-transition', !animate);
+    mascot.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    if (!animate) requestAnimationFrame(() => mascot.classList.remove('no-transition'));
+  };
+  place();
+  const schedule = () => {
+    setTimeout(step, 6000 + Math.random() * 4000);
+  };
+  const step = () => {
+    if (!settings.mascot_show || dragging || anyModalOpen() || document.hidden) {
+      schedule();
+      return;
+    }
+    const margin = 16;
+    const targetX = margin + Math.random() * Math.max(1, window.innerWidth - size - margin * 2);
+    const targetY = margin + Math.random() * Math.max(1, window.innerHeight - size - margin * 2);
+    mascot.classList.toggle('flip', targetX < x);
+    ({ x, y } = clampPosition(targetX, targetY));
+    place();
+    schedule();
+  };
+  // Arrasto com pointer events (mouse e toque): pausa a andada e salva no fim.
+  let startPointer = { x: 0, y: 0 };
+  let startPosition = { x: 0, y: 0 };
+  mascot.addEventListener('pointerdown', (event) => {
+    if (typeof event.button === 'number' && event.button !== 0) return;
+    dragging = true;
+    dragMoved = false;
+    startPointer = { x: event.clientX, y: event.clientY };
+    startPosition = { x, y };
+    mascot.classList.add('dragging');
+    try {
+      mascot.setPointerCapture(event.pointerId);
+    } catch (error) {
+      /* captura é opcional */
+    }
+    event.preventDefault();
+  });
+  mascot.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    const deltaX = event.clientX - startPointer.x;
+    const deltaY = event.clientY - startPointer.y;
+    if (Math.abs(deltaX) + Math.abs(deltaY) > 4) dragMoved = true;
+    ({ x, y } = clampPosition(startPosition.x + deltaX, startPosition.y + deltaY));
+    place(false);
+  });
+  const endDrag = (event) => {
+    if (!dragging) return;
+    dragging = false;
+    mascot.classList.remove('dragging');
+    try {
+      mascot.releasePointerCapture(event.pointerId);
+    } catch (error) {
+      /* já liberado */
+    }
+    if (dragMoved) persistSettings({ mascot_x: Math.round(x), mascot_y: Math.round(y) });
+  };
+  mascot.addEventListener('pointerup', endDrag);
+  mascot.addEventListener('pointercancel', endDrag);
+  mascot.addEventListener('click', () => {
+    if (dragMoved) {
+      dragMoved = false;
+      return;
+    }
+    if (state.api) navigate('assistente');
+  });
+  window.addEventListener('laren-reset', () => {
+    ({ x, y } = defaultPosition());
+    place();
+  });
+  window.addEventListener('resize', () => {
+    ({ x, y } = clampPosition(x, y));
+    place();
+  });
+  schedule();
+}
+
+/* --------------------------------------------------------------- Ollama */
+async function loadOllamaModels() {
+  if (!state.api) return;
+  const select = document.getElementById('setting-ollama-model');
+  if (!select) return;
+  const inputUrl = document.getElementById('setting-ollama-url');
+  const url = (inputUrl?.value || settings.ollama_url || '').trim();
+  if (!url) {
+    setText('ollama-state', 'Sem servidor configurado (o Laren usa só as regras locais).');
+    select.innerHTML = '<option value="">(nenhum modelo)</option>';
+    return;
+  }
+  setText('ollama-state', 'Consultando o Ollama…');
+  try {
+    const result = await state.api.ollama_models(url);
+    const models = result?.models || [];
+    select.innerHTML = [
+      '<option value="">(nenhum modelo)</option>',
+      ...models.map((item) => `<option value="${esc(item.name)}">${esc(item.name)}</option>`),
+    ].join('');
+    if (settings.ollama_model && models.some((item) => item.name === settings.ollama_model)) {
+      select.value = settings.ollama_model;
+    }
+    setText(
+      'ollama-state',
+      result?.ok ? `${models.length} modelo(s) encontrado(s) no Ollama.` : result?.error || 'Ollama indisponível.',
+    );
+  } catch (error) {
+    setText('ollama-state', `Falha ao consultar o Ollama: ${error}`);
+  }
+}
+
+async function ensureGameBar() {
+  if (!state.api) return;
+  try {
+    const result = await state.api.game_bar_ensure();
+    toast(result?.message || 'Game Bar verificado.', result?.ok ? 'success' : 'info');
+  } catch (error) {
+    toast(`Não foi possível ativar o Game Bar: ${error}`, 'error');
+  }
+}
+
+/* ------------------------------------------------- overlay do Turbo (FPS) */
+function startOverlayFpsReporting() {
+  if (state.overlayFpsRunning || !state.api) return;
+  state.overlayFpsRunning = true;
+  const loop = async () => {
+    if (!state.overlayFpsRunning || !state.api) return;
+    const measured = await measureFps(1000);
+    try {
+      const result = await state.api.overlay_fps(measured.fps);
+      if (!result?.active) {
+        stopOverlayFpsReporting();
+        return;
+      }
+    } catch (error) {
+      stopOverlayFpsReporting();
+      return;
+    }
+    if (state.overlayFpsRunning) state.overlayFpsTimer = setTimeout(loop, 150);
+  };
+  state.overlayFpsTimer = setTimeout(loop, 0);
+}
+
+function stopOverlayFpsReporting() {
+  state.overlayFpsRunning = false;
+  if (state.overlayFpsTimer) clearTimeout(state.overlayFpsTimer);
+  state.overlayFpsTimer = null;
+}
+
+/* ------------------------------------------------------------ CT Debloat */
+async function loadCtDebloat() {
+  if (!state.api) return;
+  setList('ct-checklist', skeletonLines(4));
+  try {
+    const result = await state.api.ct_steps();
+    state.ctSteps = result?.steps || [];
+    state.ctDone = new Set(result?.checklist || []);
+    renderCtChecklist();
+  } catch (error) {
+    setList('ct-checklist', emptyBox(`Falha: ${error}`));
+  }
+}
+
+function renderCtChecklist() {
+  const steps = state.ctSteps || [];
+  const done = state.ctDone || new Set();
+  setList(
+    'ct-checklist',
+    steps.length
+      ? steps
+          .map(
+            (step, index) => `<label class="ct-check ${done.has(step.key) ? 'done' : ''}">
+        <input type="checkbox" data-ct-step="${esc(step.key)}" ${done.has(step.key) ? 'checked' : ''}>
+        <span>${index + 1}. ${esc(step.text)}</span>
+      </label>`,
+          )
+          .join('')
+      : emptyBox('Nenhum passo disponível.'),
+  );
+  setText('ct-checklist-count', `${done.size}/${steps.length}`);
+}
+
+async function toggleCtStep(key, checked) {
+  if (!state.ctDone) state.ctDone = new Set();
+  if (checked) state.ctDone.add(key);
+  else state.ctDone.delete(key);
+  renderCtChecklist();
+  try {
+    await state.api.update_settings({ ct_debloat_checklist: Array.from(state.ctDone) });
+  } catch (error) {
+    toast(`Não foi possível salvar o checklist: ${error}`, 'error');
+  }
+}
+
+function setupAssistant() {
+  document.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-assistant-prompt]');
+    if (chip) {
+      askAssistant(chip.dataset.assistantPrompt || '');
+      return;
+    }
+    const tour = event.target.closest('[data-tour]');
+    if (tour) {
+      const mode = tour.dataset.tour;
+      if (mode === 'next') tourNext();
+      else if (mode === 'prev') tourPrev();
+      else tourExit();
+    }
+  });
+  document.addEventListener('change', (event) => {
+    const step = event.target.closest('[data-ct-step]');
+    if (step) toggleCtStep(step.dataset.ctStep, step.checked);
+  });
+  const input = document.getElementById('assistant-input');
+  if (input) {
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        askAssistant();
+      }
+    });
+    input.addEventListener('input', resizeAssistantInput);
+  }
+}
+
+/* ---------------------------------------------------------------- filmes */
+async function loadFilmes() {
+  if (!state.api) return;
+  setList('movie-services', skeletonLines(2));
+  try {
+    const result = await state.api.movie_services();
+    state.movieServices = result?.items || [];
+    if (!state.movieServices.some((item) => item.key === state.movieService)) {
+      state.movieService = state.movieServices[0]?.key || 'netflix';
+    }
+    renderMovieServices();
+    renderMovieHistory();
+  } catch (error) {
+    setList('movie-services', emptyBox(`Falha: ${error}`));
+  }
+}
+
+function renderMovieServices() {
+  const services = state.movieServices || [];
+  setList(
+    'movie-services',
+    services.length
+      ? services
+          .map(
+            (item) => `<button class="service-pill ${item.key === state.movieService ? 'active' : ''}" data-movie-service="${esc(item.key)}" style="--service-color:${esc(item.color)}">
+        <span class="service-badge">${esc(item.initial)}</span>
+        <span>${esc(item.name)}${item.deprecated ? ' (descontinuado)' : ''}${item.installed ? ' · app' : ''}</span>
+      </button>`,
+          )
+          .join('')
+      : emptyBox('Nenhum serviço disponível.'),
+  );
+}
+
+async function sendMovieSearch(title, service) {
+  if (!state.api) return;
+  const input = document.getElementById('movie-input');
+  const name = String(title ?? input?.value ?? '').trim();
+  if (!name) return;
+  if (title === undefined && input) input.value = '';
+  const chosen = service || state.movieService;
+  const embedded = Boolean(document.getElementById('movie-embedded')?.checked);
+  setText('movie-reply', `Procurando "${name}"…`);
+  try {
+    const result = await state.api.movie_search(chosen, name, embedded);
+    setText('movie-reply', result?.message || 'Não consegui abrir a busca.');
+    if (result?.ok) {
+      state.movieHistory = [
+        { service: chosen, serviceName: result.service, title: name },
+        ...(state.movieHistory || []).filter((item) => !(item.service === chosen && item.title === name)),
+      ].slice(0, 5);
+      renderMovieHistory();
+    } else {
+      toast(result?.message || 'Falha na busca.', 'error');
+    }
+  } catch (error) {
+    setText('movie-reply', `Falha ao abrir a busca: ${error}`);
+  }
+}
+
+function renderMovieHistory() {
+  setList(
+    'movie-history',
+    (state.movieHistory || [])
+      .map(
+        (item, index) =>
+          `<button class="chip-btn" data-movie-history="${index}">${esc(item.title)} · ${esc(item.serviceName)}</button>`,
+      )
+      .join(''),
+  );
+}
+
+function setupFilmes() {
+  document.addEventListener('click', (event) => {
+    const service = event.target.closest('[data-movie-service]');
+    if (service) {
+      state.movieService = service.dataset.movieService;
+      renderMovieServices();
+      return;
+    }
+    const history = event.target.closest('[data-movie-history]');
+    if (history) {
+      const item = (state.movieHistory || [])[Number(history.dataset.movieHistory)];
+      if (item) sendMovieSearch(item.title, item.service);
+    }
+  });
+  const input = document.getElementById('movie-input');
+  if (input) {
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        sendMovieSearch();
+      }
+    });
+  }
+}
+
+/* ------------------------------------------------------ certificado do EXE */
+async function loadIntegrity() {
+  if (!state.api) return;
+  try {
+    const info = await state.api.integrity_info();
+    setText('integrity-file', info.file_name || '–');
+    setText('integrity-version', info.version || '–');
+    setText('integrity-date', info.build_date || '–');
+    setText('integrity-hash', info.sha256 || '–');
+    if (info.explain) setText('integrity-explain', info.explain);
+  } catch (error) {
+    setText('integrity-explain', `Falha ao ler o certificado: ${error}`);
+  }
+}
+
+async function checkIntegrity() {
+  if (!state.api) return;
+  await withBusy('integrity_check', async () => {
+    const result = await state.api.integrity_check();
+    const seal = result?.seal || {};
+    const badge = document.getElementById('integrity-seal');
+    if (badge) {
+      badge.className = `vpn-status ${seal.status === 'clean' ? 'on' : seal.status === 'warn' ? 'warn' : 'off'}`;
+      badge.textContent = seal.label || 'não consultado';
+    }
+    setText('integrity-explain', [seal.label, seal.detail].filter(Boolean).join(' - ') || '');
+    const engines = result?.report?.engines || [];
+    setList(
+      'integrity-engines',
+      engines.length
+        ? engines
+            .map(
+              (item) => `<div class="disk">
+        <div class="disk-head"><span class="disk-name">${esc(item.engine)}</span><span class="vpn-status off">${esc(item.result)}</span></div>
+      </div>`,
+            )
+            .join('')
+        : emptyBox(
+            result?.has_key
+              ? result?.report?.known === false
+                ? 'Ainda não analisado no VirusTotal - abra o link e envie.'
+                : 'Sem detecções para mostrar.'
+              : 'Sem chave do VirusTotal: o link abre o relatório público (configure a chave em Configurações para ver o resumo aqui).',
+          ),
+    );
+    toast(seal.label || 'Consulta concluída.', seal.status === 'warn' ? 'info' : 'success');
+  });
+}
+
+async function copyIntegrityHash() {
+  const hash = document.querySelector('[data-bind="integrity-hash"]')?.textContent?.trim() || '';
+  if (!hash || hash === '–') {
+    toast('Hash indisponível.', 'error');
+    return;
+  }
+  const result = await state.api.copy_text(hash);
+  report(result || { ok: true, message: 'Copiado.' });
 }
 
 function renderProcessDetails(details) {
@@ -3135,6 +3967,7 @@ function setupNav() {
       requestAnimationFrame(redrawCanvases);
       const loader = PAGE_LOADERS[page];
       if (loader) loader();
+      showPageBubble(page);
       refreshNow();
     });
   });
@@ -3270,9 +4103,20 @@ document.addEventListener('DOMContentLoaded', () => {
   setupActions();
   setupProcesses();
   setupSettings();
+  setupAssistant();
+  setupFilmes();
+  setupWalkingMascot();
   setupTabs();
   setupResize();
   renderAll();
+  const splash = document.getElementById('splash');
+  if (splash) {
+    // A splash fica exatamente 2 s na tela (mesmo com o app já carregado).
+    setTimeout(() => {
+      splash.classList.add('splash-hide');
+      setTimeout(() => splash.remove(), 450);
+    }, 2000);
+  }
   boot().then((ready) => {
     if (ready) return;
     // A injeção da API pode chegar depois do DOM: tenta de novo por alguns segundos.

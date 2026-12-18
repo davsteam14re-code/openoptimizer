@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -1018,6 +1018,11 @@ class API:
         try:
             result = backend.turbo_apply()
             self._cache.invalidate("power")
+            overlay = None
+            if backend.load_settings().get("game_fps"):
+                overlay = backend.overlay_start()
+                result["message"] = (result.get("message") or "") + " " + (overlay.get("message") or "")
+            result["overlay"] = bool(overlay and overlay.get("ok"))
             self._add_log("OK", result.get("message", ""))
             return result
         except Exception as exc:
@@ -1033,6 +1038,9 @@ class API:
         try:
             result = backend.turbo_restore()
             self._cache.invalidate("power")
+            overlay = backend.overlay_stop()
+            result["overlay"] = False
+            result["message"] = (result.get("message") or "") + " " + (overlay.get("message") or "")
             self._add_log("OK", result.get("message", ""))
             return result
         except Exception as exc:
@@ -1269,6 +1277,246 @@ class API:
             return {"ok": False, "message": str(exc)[:200]}
         finally:
             self._end_action("boost_latency")
+
+    # -- Assistente (Laren) -------------------------------------------------
+    def _assistant_context(self) -> dict:
+        """Estado atual do app para o assistente (reaproveita os caches)."""
+        ping = self._ping()
+        return backend.assistant_context(
+            {
+                "score": self._score(),
+                "ram": self._ram(),
+                "disks": self._disks().get("items", []),
+                "processes": self._processes(5).get("items", []),
+                "trash": self._trash(),
+                "temp": self._temp(),
+                "ping": {"ok": bool(ping.get("ok")), "ms": ping.get("ms")},
+                "defender": self._cache.get_sync("defender", DEFENDER_TTL, backend.defender_status),
+                "power": self._power(),
+            }
+        )
+
+    def assistant_ask(self, question) -> dict:
+        """Resposta do Laren: base do app -> dados reais -> Ollama -> fallback."""
+        text = str(question or "").strip()[:1000]
+        if not text:
+            return {"ok": False, "text": "Escreva uma pergunta primeiro.", "source": "rules"}
+        if not self._begin_action("assistant"):
+            return {"ok": False, "text": "Aguarde: a resposta anterior ainda está em andamento.", "source": "rules"}
+        try:
+            context = self._assistant_context()
+            rules = backend.assistant_answer(text, context)
+            if rules.get("known"):
+                return {"ok": True, **rules}
+            saved = backend.load_settings()
+            url = saved.get("ollama_url") or ""
+            model = saved.get("ollama_model") or ""
+            if url and model:
+                llm = backend.ollama_chat(url, model, text, context)
+                if llm.get("ok"):
+                    self._add_log("INFO", f"Laren respondeu com o modelo local {model}.")
+                    return {
+                        "ok": True,
+                        "text": llm["text"],
+                        "source": "ollama",
+                        "model": model,
+                        "intent": rules.get("intent"),
+                        "known": False,
+                        "suggestions": rules.get("suggestions") or [],
+                    }
+                self._add_log(
+                    "AVISO", f"Ollama indisponível; mantive o fallback local ({llm.get('error')})."
+                )
+            return {"ok": True, **rules}
+        except Exception as exc:
+            message = f"Falha no assistente: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "text": message, "source": "rules"}
+        finally:
+            self._end_action("assistant")
+
+    def assistant_guide(self) -> dict:
+        """Base de conhecimento das páginas (para bolhas e tour)."""
+        try:
+            return {"pages": backend.assistant_guide(), "error": None}
+        except Exception as exc:
+            return {"pages": [], "error": str(exc)[:200]}
+
+    def ollama_models(self, base_url=None) -> dict:
+        """Modelos do Ollama (timeout curto; nada é instalado)."""
+        return backend.ollama_models(base_url)
+
+    # -- Overlay do Turbo e Xbox Game Bar ----------------------------------
+    def overlay_start(self) -> dict:
+        return backend.overlay_start()
+
+    def overlay_stop(self) -> dict:
+        return backend.overlay_stop()
+
+    def overlay_fps(self, fps) -> dict:
+        """A interface informa o FPS medido por rAF ao overlay aberto."""
+        return backend.overlay_fps_update(fps)
+
+    def game_bar_ensure(self) -> dict:
+        result = backend.game_bar_ensure()
+        self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+        return result
+
+    # -- Certificado de integridade ----------------------------------------
+    def integrity_info(self) -> dict:
+        """Nome, versão, data de build e SHA-256 do EXE em execução."""
+        info = self._cache.get_sync("integrity", 300.0, backend.integrity_info)
+        if not isinstance(info, dict):
+            return {"error": str(info)[:200], "sha256": ""}
+        return {**info, "version": APP_VERSION}
+
+    def integrity_check(self) -> dict:
+        """Hash atual + consulta pública do VirusTotal (se houver chave salva)."""
+        info = backend.integrity_info()
+        key = self._virustotal_key()
+        report = backend.virustotal_query(key, info["sha256"]) if key else None
+        return {
+            "ok": True,
+            "info": {**info, "version": APP_VERSION},
+            "report": report,
+            "seal": backend.integrity_seal(report),
+            "has_key": bool(key),
+        }
+
+    def integrity_open(self) -> dict:
+        try:
+            info = backend.integrity_info()
+            return {"ok": True, "message": backend.open_virustotal(info["sha256"])}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    # -- CT Debloat --------------------------------------------------------
+    def ct_open_site(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.open_uri(backend.CT_DEBLOAT_SITE)}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def ct_copy_command(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.copy_to_clipboard(backend.CT_DEBLOAT_COMMAND)}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def ct_restore_point(self) -> dict:
+        if not self._begin_action("restore_point"):
+            return {"ok": False, "message": "Aguarde: já existe uma criação de ponto em andamento."}
+        try:
+            result = backend.create_restore_point()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha ao criar o ponto de restauração: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("restore_point")
+
+    def ct_steps(self) -> dict:
+        """Passos do checklist e dados do CTT (nada é executado)."""
+        return {
+            "steps": [{"key": key, "text": text} for key, text in backend.CT_DEBLOAT_STEPS],
+            "command": backend.CT_DEBLOAT_COMMAND,
+            "site": backend.CT_DEBLOAT_SITE,
+            "checklist": backend.load_settings().get("ct_debloat_checklist") or [],
+        }
+
+    # -- Filmes --------------------------------------------------------------
+    _EMBEDDED_WINDOWS: dict = {"count": 0}
+
+    def _open_embedded_page(self, url: str) -> dict:
+        """Abre outra janela pywebview com a página (chamado de uma thread)."""
+        try:
+            import webview
+
+            self._EMBEDDED_WINDOWS["count"] += 1
+            window = webview.create_window(
+                f"Open - navegador {self._EMBEDDED_WINDOWS['count']}",
+                url,
+                width=1000,
+                height=720,
+                min_size=(640, 480),
+            )
+            if window is None:
+                return {"ok": False, "message": "A janela embutida não pôde ser criada."}
+            return {"ok": True, "message": "Página aberta dentro do Open."}
+        except Exception as exc:
+            return {
+                "ok": False,
+                "message": f"Janela embutida indisponível ({exc}); usando o navegador.",
+            }
+
+    def movie_services(self) -> dict:
+        try:
+            return {"items": backend.movie_services(), "error": None}
+        except Exception as exc:
+            return {"items": [], "error": str(exc)[:200]}
+
+    def movie_search(self, service, title, embedded=False) -> dict:
+        """Abre a busca do serviço: app instalado, janela embutida ou navegador."""
+        plan = backend.movie_search_plan(service, title)
+        if not plan.get("ok"):
+            return plan
+        if plan.get("direct"):
+            return self._open_nuvio(plan)
+        opened = None
+        if embedded:
+            opened = self._open_embedded_page(plan["url"])
+            if opened.get("ok"):
+                plan["opened"] = "embedded"
+        if not opened or not opened.get("ok"):
+            if plan.get("scheme") and backend.open_movie_app(plan["scheme"]):
+                opened = {"ok": True, "message": f"Abri o app {plan['service']} instalado."}
+                plan["opened"] = "app"
+            else:
+                try:
+                    backend.open_uri(plan["url"])
+                    opened = {
+                        "ok": True,
+                        "message": f"Busca aberta no navegador ({plan['service']}).",
+                    }
+                    plan["opened"] = "browser"
+                except Exception as exc:
+                    return {"ok": False, "message": f"Não foi possível abrir a busca: {exc}"}
+        if opened and opened.get("message"):
+            plan["message"] = f"{plan.get('message', '')} {opened['message']}".strip()
+        if plan.get("note"):
+            plan["message"] += f" ({plan['note']})"
+        return plan
+
+    def _open_nuvio(self, plan: dict) -> dict:
+        """Nuvio: copia o nome e abre o app do PC (ou a página da Play Store)."""
+        messages: list[str] = []
+        try:
+            backend.copy_to_clipboard(plan["title"])
+            messages.append("Nome copiado para a área de transferência.")
+        except Exception as exc:
+            messages.append(f"Não consegui copiar o nome ({exc}).")
+        exe = backend.find_nuvio_executable()
+        plan["exe"] = exe
+        if exe:
+            try:
+                backend.launch_program([exe])
+                messages.append(f"Nuvio aberto ({exe}).")
+                plan["opened"] = "app"
+            except Exception as exc:
+                messages.append(f"Não foi possível abrir o Nuvio ({exc}); abrindo a Play Store.")
+                exe = None
+        if not exe:
+            try:
+                backend.open_uri(backend.NUVIO_PACKAGE_URL)
+                messages.append("Abri a página do Nuvio na Play Store.")
+                plan["opened"] = "browser"
+            except Exception as exc:
+                return {"ok": False, "message": f"Não foi possível abrir o Nuvio: {exc}"}
+        plan["message"] = " ".join(messages)
+        self._add_log("INFO", f"Nuvio: {plan['message']}")
+        return plan
 
     # -- Melhoria ------------------------------------------------------------
     def improvement_info(self, force: bool = False) -> dict:
@@ -1613,11 +1861,29 @@ def run_selftest() -> int:
                     "refresh_interval": 5,
                     "confirm_destructive": False,
                     "show_ping": False,
+                    "mascot_show": False,
+                    "mascot_explain": False,
+                    "game_fps": True,
+                    "ollama_url": "http://localhost:11434",
+                    "ct_debloat_checklist": ["admin", "run"],
+                    "mascot_x": 120,
+                    "mascot_y": 44,
                 },
                 path,
             )
             loaded = backend.load_settings(path)
-            if saved == loaded and loaded["accent"] == "azul" and loaded["refresh_interval"] == 5:
+            if (
+                saved == loaded
+                and loaded["accent"] == "azul"
+                and loaded["refresh_interval"] == 5
+                and loaded["mascot_show"] is False
+                and loaded["mascot_explain"] is False
+                and loaded["game_fps"] is True
+                and loaded["ollama_url"] == "http://localhost:11434"
+                and loaded["ct_debloat_checklist"] == ["admin", "run"]
+                and loaded["mascot_x"] == 120
+                and loaded["mascot_y"] == 44
+            ):
                 print(f"  persistência ok: {loaded}")
             else:
                 failures += 1
@@ -1838,6 +2104,109 @@ def run_selftest() -> int:
         failures += 1
         print(f"  ERRO: {exc}")
 
+    print("\nAssistente Laren (estado mockado - nada do PC é alterado):")
+    try:
+        mocked = {
+            "score": {
+                "score": 43,
+                "grade": "Precisa de atenção",
+                "axes": [
+                    {"key": "memoria", "label": "Memória", "value": 17.0, "weight": 0.25, "detail": "82,4% da RAM em uso"},
+                    {"key": "disco", "label": "Disco", "value": 14.0, "weight": 0.20, "detail": "85,6% dos discos em uso"},
+                    {"key": "cpu", "label": "CPU", "value": 78.0, "weight": 0.20, "detail": "22,3% de carga de CPU"},
+                    {"key": "limpeza", "label": "Limpeza", "value": 65.0, "weight": 0.15, "detail": "884,2 MB em temporários e lixeira"},
+                    {"key": "seguranca", "label": "Segurança", "value": 100.0, "weight": 0.10, "detail": "Defender ativo"},
+                    {"key": "inicializacao", "label": "Inicialização", "value": 0.0, "weight": 0.10, "detail": "18 programa(s) na inicialização"},
+                ],
+            },
+            "ram": {"total": 8 * 1024**3, "used": 6 * 1024**3, "available": 2 * 1024**3, "percent": 78.9, "swap_total": 11 * 1024**3, "swap_used": 512 * 1024**2, "swap_percent": 4.6, "pressure": "moderada"},
+            "disks": [{"mountpoint": "C:\\", "percent": 85.6, "total": 237 * 1024**3, "used": 202 * 1024**3, "free": 34 * 1024**3}],
+            "processes": [
+                {"name": "Discord.exe", "pid": 1, "rss": 438 * 1024**2, "cpu": 2.1},
+                {"name": "chrome.exe", "pid": 2, "rss": 350 * 1024**2, "cpu": 1.2},
+            ],
+            "trash": {"bytes": 68 * 1024**2, "items": 4},
+            "temp": {"bytes": 800 * 1024**2, "files": 5000, "folders": []},
+            "startup": {"count": 18},
+            "defender": {"available": True, "enabled": True, "realtime": True, "signature_age_days": 0},
+            "power": {"name": "Equilibrado", "high_performance": False},
+            "game_mode": {"enabled": False},
+            "vpn": {
+                "mullvad": {"installed": True, "connected": False, "location": "Brazil, Unaí"},
+                "warp": {"installed": True, "connected": False, "reason": "Manual Disconnection"},
+            },
+            "ping": {"ok": True, "ms": 44.3},
+            "dns": [{"adapter": "Ethernet", "servers": "127.0.2.2, 127.0.2.3"}],
+        }
+        expected = {
+            "Por que minha nota está baixa?": "nota",
+            "O que está pesando?": "ram",
+            "Como melhorar FPS?": "fps",
+            "Minha internet está lenta": "internet",
+            "o que é Debloat?": "pagina:debloat",
+        }
+        for question, intent in expected.items():
+            answer = backend.assistant_answer(question, mocked)
+            if answer.get("intent") != intent or not answer.get("text"):
+                failures += 1
+                print(f"  ERRO: '{question}' -> {answer.get('intent')} (esperado {intent})")
+            else:
+                first = answer["text"].splitlines()[0]
+                print(f"  '{question}' -> [{intent}] {first[:88]}")
+        help_answer = backend.assistant_answer("ajuda", mocked)
+        guide_names = [page["name"] for page in backend.assistant_guide()]
+        missing_pages = [
+            name for name in ("Dashboard", "Limpeza", "Memória", "Processos", "Desempenho", "Jogos",
+                              "Filmes", "Rede", "Disco", "Apps", "Sistema", "Debloat", "CT Debloat",
+                              "Atualizações", "Inicialização", "Segurança", "VPN", "Melhoria",
+                              "Benchmark", "Boost", "Assistente", "Personalização", "Configurações", "Sobre")
+            if name not in guide_names
+        ]
+        if help_answer.get("intent") != "ajuda" or missing_pages or "Debloat" not in help_answer["text"]:
+            failures += 1
+            print(f"  ERRO: guia incompleto ({missing_pages})")
+        else:
+            print(f"  'ajuda' -> guia com {len(guide_names)} páginas (todas cobertas)")
+        unknown = backend.assistant_answer("qual a capital da frança?", mocked)
+        if unknown.get("known") is not False:
+            failures += 1
+            print("  ERRO: pergunta fora da base não foi marcada como desconhecida")
+        else:
+            print(f"  fora da base -> {unknown['text'][:70]}")
+        context = backend.assistant_context(mocked)
+        if context.get("ram") == mocked["ram"] and context.get("score") == mocked["score"]:
+            print("  contexto reaproveita estado pronto (sem remedir o PC): ok")
+        else:
+            failures += 1
+            print("  ERRO: contexto não reaproveitou o estado mockado")
+        ollama = backend.ollama_models("http://127.0.0.1:11434")
+        print(
+            "  Ollama: "
+            + ("disponível" if ollama["ok"] else f"ausente (tolerado: {str(ollama['error'])[:60]})")
+        )
+        bad = backend.ollama_models("ftp://invalido")
+        if bad["ok"]:
+            failures += 1
+            print("  ERRO: URL inválida do Ollama foi aceita!")
+        else:
+            print(f"  URL inválida recusada: {bad['error'][:60]}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nOverlay do Turbo e Game Bar (somente leitura):")
+    try:
+        print(f"  overlay aberto agora: {backend.overlay_active()}")
+        print(f"  parada sem overlay: {backend.overlay_stop()['message']}")
+        bar = backend.game_bar_status()
+        print(
+            f"  Game Bar: {'ativado' if bar['enabled'] else 'desativado'} | "
+            f"processo rodando: {'sim' if bar['running'] else 'não'}"
+        )
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
     print("\nVPN do Windows:")
     try:
         profiles = backend.vpn_profiles()
@@ -1955,6 +2324,124 @@ def run_selftest() -> int:
         else:
             failures += 1
             print("  ERRO: tratamento da chave do VirusTotal falhou")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nCertificado de integridade (hash do EXE em execução):")
+    try:
+        info = backend.integrity_info()
+        print(f"  arquivo: {info['file_name']} ({info['size_bytes']} bytes) | build {info['build_date']}")
+        digest = info["sha256"] or ""
+        if len(digest) == 64 and all(char in "0123456789abcdef" for char in digest):
+            print(f"  SHA-256: {digest}")
+            print(f"  VirusTotal: {info['virustotal_url']}")
+        else:
+            failures += 1
+            print(f"  ERRO: hash inválido ({digest!r})")
+        clean_report = {"ok": True, "known": True, "detected": 0, "total": 70}
+        warn_report = {"ok": True, "known": True, "detected": 2, "total": 70}
+        unknown_report = {"ok": True, "known": False}
+        clean_seal = backend.integrity_seal(clean_report)
+        warn_seal = backend.integrity_seal(warn_report)
+        unknown_seal = backend.integrity_seal(unknown_report)
+        if clean_seal["status"] == "clean" and warn_seal["status"] == "warn" and unknown_seal["status"] == "unknown":
+            print(f"  selos mockados: {clean_seal['label']} | {warn_seal['label'][:44]}… | {unknown_seal['label']}")
+        else:
+            failures += 1
+            print(f"  ERRO: selos inesperados ({clean_seal}, {warn_seal}, {unknown_seal})")
+        parsed = backend._parse_virustotal_file_response(
+            {
+                "data": {
+                    "attributes": {
+                        "last_analysis_stats": {"malicious": 2, "suspicious": 1, "undetected": 60, "harmless": 0},
+                        "last_analysis_results": {
+                            "EngineA": {"category": "malicious", "result": "Trojan.Test"},
+                            "EngineB": {"category": "malicious", "result": "Malware.X"},
+                            "EngineC": {"category": "undetected", "result": None},
+                        },
+                        "popular_threat_classification": {"suggested_threat_label": "trojan.test/xx"},
+                    }
+                }
+            }
+        )
+        if parsed["detected"] == 3 and parsed["total"] == 63:
+            print(f"  parser mockado: {parsed['detected']}/{parsed['total']} mecanismos")
+        else:
+            failures += 1
+            print(f"  ERRO: parser mockado inesperado: {parsed}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nCT Debloat (nada é executado):")
+    try:
+        print(f"  comando (só copiado pelo botão, nunca rodado): {backend.CT_DEBLOAT_COMMAND}")
+        print(f"  site oficial: {backend.CT_DEBLOAT_SITE}")
+        print(f"  checklist: {len(backend.CT_DEBLOAT_STEPS)} passo(s)")
+        print("  ponto de restauração: somente pelo botão do usuário (não é criado no teste)")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nFilmes (montagem das buscas - nada é aberto):")
+    try:
+        services = backend.movie_services()
+        names = {item["name"] for item in services}
+        print(f"  serviços ({len(services)}): {', '.join(item['name'] for item in services)}")
+        expected = {"Netflix", "Prime Video", "Disney+", "Max", "YouTube", "Globoplay", "Nuvio", "Navegador"}
+        if not expected.issubset(names):
+            failures += 1
+            print(f"  ERRO: faltam serviços esperados ({sorted(expected - names)})")
+        plan = backend.movie_search_plan("netflix", "Matrix & Cia")
+        if plan.get("url") == "https://www.netflix.com/search?q=Matrix+%26+Cia":
+            print(f"  netflix: {plan['url']}")
+        else:
+            failures += 1
+            print(f"  ERRO: URL inesperada {plan.get('url')}")
+        star = backend.movie_search_plan("star", "Duna")
+        if star.get("service_key") == "disney" and star.get("note"):
+            print(f"  star+ descontinuado -> {star['service']}: {star['url']}")
+        else:
+            failures += 1
+            print("  ERRO: Star+ não redirecionou para o Disney+")
+        bad_plans = (
+            backend.movie_search_plan("netflix", "   "),
+            backend.movie_search_plan("inexistente", "X"),
+        )
+        if any(item.get("ok") for item in bad_plans):
+            failures += 1
+            print("  ERRO: busca vazia/serviço desconhecido foi aceito")
+        else:
+            print("  busca vazia e serviço desconhecido recusados")
+        youtube = backend.movie_search_plan("youtube", "lofi hip hop")
+        print(f"  youtube: {youtube['url']}")
+        nuvio = backend.movie_search_plan("nuvio", "Duna")
+        if nuvio.get("ok") and nuvio.get("direct") and nuvio.get("title") == "Duna":
+            print(
+                f"  nuvio: {nuvio['message']} | app do PC: "
+                f"{backend.find_nuvio_executable() or 'não encontrado'}"
+            )
+        else:
+            failures += 1
+            print("  ERRO: plano do Nuvio inesperado")
+        try:
+            previous = (backend._powershell("Get-Clipboard -Raw -ErrorAction SilentlyContinue", timeout=10) or "").strip()
+        except Exception:
+            previous = ""
+        backend.copy_to_clipboard(nuvio["title"])
+        try:
+            copied = (backend._powershell("Get-Clipboard -Raw -ErrorAction SilentlyContinue", timeout=10) or "").strip()
+        except Exception:
+            copied = ""
+        if copied == "Duna":
+            print("  cópia do nome para a área de transferência: ok")
+        else:
+            failures += 1
+            print(f"  ERRO: cópia falhou ({copied!r})")
+        if previous:
+            backend.copy_to_clipboard(previous)
+            print("  conteúdo anterior da área de transferência restaurado")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")
