@@ -46,38 +46,55 @@
       <symbol id="i-boost" viewBox="0 0 24 24"><path d="M12 3c2.5 1.5 4 4.3 4 7.3 0 2-.6 3.8-1.6 5.2H9.6A9.7 9.7 0 0 1 8 10.3C8 7.3 9.5 4.5 12 3z"/><circle cx="12" cy="9.6" r="1.6"/><path d="M9.6 15.5L8 21l4-2 4 2-1.6-5.5"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+      <linearGradient id="laren-banana" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFE066"/>
+        <stop offset="0.55" stop-color="#FFC93C"/>
+        <stop offset="1" stop-color="#E8A200"/>
+      </linearGradient>
+      <radialGradient id="laren-shadow" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#3E2723" stop-opacity="0.55"/>
+        <stop offset="1" stop-color="#3E2723" stop-opacity="0"/>
+      </radialGradient>
       <symbol id="i-laren" viewBox="0 0 64 64">
-        <!-- banana -->
-        <path d="M8 44 C 18 62, 46 62, 56 44 C 50 55, 41 59, 32 59 C 23 59, 14 55, 8 44 Z" fill="#fbbf24" stroke="none"/>
-        <path d="M12 46 C 20 58, 44 58, 52 46" fill="none" stroke="#f59e0b" stroke-width="1.4" stroke-linecap="round"/>
-        <circle cx="8" cy="44" r="2.4" fill="#6b3f1d" stroke="none"/>
-        <circle cx="56" cy="44" r="2.4" fill="#6b3f1d" stroke="none"/>
+        <!-- sombra elíptica no chão -->
+        <ellipse cx="32" cy="61" rx="20" ry="3" fill="url(#laren-shadow)" stroke="none"/>
+        <!-- banana dourada -->
+        <path d="M7 42 C 16 64, 48 64, 57 42 C 50 54, 42 56.5, 32 56.5 C 22 56.5, 14 54, 7 42 Z" fill="url(#laren-banana)" stroke="#3E2723" stroke-width="1.4" stroke-linejoin="round"/>
+        <path d="M14 46 C 22 55, 42 55, 50 46" fill="none" stroke="#FFF3C4" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>
+        <path d="M11 45 C 20 58, 44 58, 53 45" fill="none" stroke="#B77A00" stroke-width="1.1" stroke-linecap="round" opacity="0.6"/>
+        <circle cx="7.5" cy="43" r="2" fill="#3E2723" stroke="none"/>
+        <circle cx="56.5" cy="43" r="2" fill="#3E2723" stroke="none"/>
         <!-- corpo sentado -->
-        <ellipse cx="32" cy="42" rx="10" ry="8" fill="#c2703d" stroke="none"/>
-        <ellipse cx="32" cy="44" rx="6" ry="5" fill="#f6d7b0" stroke="none"/>
-        <ellipse cx="21" cy="44" rx="3" ry="4" fill="#c2703d" stroke="none"/>
-        <ellipse cx="43" cy="44" rx="3" ry="4" fill="#c2703d" stroke="none"/>
+        <ellipse cx="32" cy="42.5" rx="10" ry="8" fill="#8D5524" stroke="#3E2723" stroke-width="1.5"/>
+        <ellipse cx="32" cy="44.5" rx="5.5" ry="4.5" fill="#FFE8CC" stroke="none"/>
+        <ellipse cx="21.5" cy="44.5" rx="3" ry="4" fill="#8D5524" stroke="#3E2723" stroke-width="1.3"/>
+        <ellipse cx="42.5" cy="44.5" rx="3" ry="4" fill="#8D5524" stroke="#3E2723" stroke-width="1.3"/>
         <!-- orelhas grandes -->
-        <circle cx="16" cy="24" r="7" fill="#c2703d" stroke="none"/>
-        <circle cx="16" cy="24" r="4" fill="#f6d7b0" stroke="none"/>
-        <circle cx="48" cy="24" r="7" fill="#c2703d" stroke="none"/>
-        <circle cx="48" cy="24" r="4" fill="#f6d7b0" stroke="none"/>
+        <circle cx="15.5" cy="24" r="7" fill="#8D5524" stroke="#3E2723" stroke-width="1.5"/>
+        <circle cx="15.5" cy="24" r="3.8" fill="#FFE8CC" stroke="none"/>
+        <circle cx="48.5" cy="24" r="7" fill="#8D5524" stroke="#3E2723" stroke-width="1.5"/>
+        <circle cx="48.5" cy="24" r="3.8" fill="#FFE8CC" stroke="none"/>
         <!-- cabeça redonda grande -->
-        <circle cx="32" cy="22" r="14" fill="#c2703d" stroke="none"/>
+        <circle cx="32" cy="22" r="14" fill="#8D5524" stroke="#3E2723" stroke-width="1.6"/>
         <!-- topetinho -->
-        <path d="M30 9 q 1 -6 7 -4 q -5 1 -3 6" fill="#c2703d" stroke="none"/>
-        <!-- focinho -->
-        <ellipse cx="32" cy="27" rx="9" ry="7" fill="#f6d7b0" stroke="none"/>
-        <!-- olhinhos fechados sorridentes -->
-        <path d="M23 21 q 3 -3 6 0" fill="none" stroke="#4a2c17" stroke-width="1.6" stroke-linecap="round"/>
-        <path d="M35 21 q 3 -3 6 0" fill="none" stroke="#4a2c17" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M29 9.5 q 1 -6 7.5 -4.5 q -5 1.2 -3.3 6" fill="#8D5524" stroke="#3E2723" stroke-width="1.4" stroke-linejoin="round"/>
+        <!-- focinho creme -->
+        <ellipse cx="32" cy="27.5" rx="8.5" ry="6.5" fill="#FFE8CC" stroke="#3E2723" stroke-width="1.1"/>
+        <!-- olhinhos expressivos com brilho -->
+        <ellipse cx="26.5" cy="19.5" rx="2.2" ry="2.8" fill="#3E2723" stroke="none"/>
+        <circle cx="25.7" cy="18.4" r="0.8" fill="#FFFFFF" stroke="none"/>
+        <ellipse cx="37.5" cy="19.5" rx="2.2" ry="2.8" fill="#3E2723" stroke="none"/>
+        <circle cx="36.7" cy="18.4" r="0.8" fill="#FFFFFF" stroke="none"/>
+        <!-- sobrancelhas -->
+        <path d="M23.5 15.6 q 3 -1.8 6 -0.6" fill="none" stroke="#3E2723" stroke-width="1.2" stroke-linecap="round"/>
+        <path d="M34.5 15 q 3 -1.2 6 0.6" fill="none" stroke="#3E2723" stroke-width="1.2" stroke-linecap="round"/>
         <!-- bochechas rosadas -->
-        <circle cx="21" cy="27" r="3" fill="#f9a8d4" opacity="0.75" stroke="none"/>
-        <circle cx="43" cy="27" r="3" fill="#f9a8d4" opacity="0.75" stroke="none"/>
+        <circle cx="20.5" cy="27.5" r="3" fill="#F06292" opacity="0.8" stroke="none"/>
+        <circle cx="43.5" cy="27.5" r="3" fill="#F06292" opacity="0.8" stroke="none"/>
         <!-- nariz e sorriso -->
-        <ellipse cx="30.5" cy="27" rx="0.9" ry="0.6" fill="#4a2c17" stroke="none"/>
-        <ellipse cx="33.5" cy="27" rx="0.9" ry="0.6" fill="#4a2c17" stroke="none"/>
-        <path d="M29 30 q 3 3 6 0" fill="none" stroke="#4a2c17" stroke-width="1.6" stroke-linecap="round"/>
+        <ellipse cx="30.6" cy="27" rx="0.8" ry="0.55" fill="#3E2723" stroke="none"/>
+        <ellipse cx="33.4" cy="27" rx="0.8" ry="0.55" fill="#3E2723" stroke="none"/>
+        <path d="M28.6 30.5 q 3.4 3.4 6.8 0" fill="none" stroke="#3E2723" stroke-width="1.6" stroke-linecap="round"/>
       </symbol>
     </defs>
   </svg>
@@ -1104,7 +1121,7 @@
         <article class="card">
           <div class="brand-inline">
             <div class="brand-logo small" aria-hidden="true">ON</div>
-            <div><strong>OpenOptimizer Mobile</strong><span>v1.6.0 · PWA offline-first</span></div>
+            <div><strong>OpenOptimizer Mobile</strong><span>v1.7.0 · PWA offline-first</span></div>
           </div>
           <p class="dedication-line">Criador: <strong>Davi Nunes Oliveira</strong></p>
           <p class="dedication">Eu fiz esse app para meus amigos Vittor, Davi, João e Luís 👍</p>
