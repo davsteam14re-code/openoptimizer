@@ -10,7 +10,12 @@
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
   const bind = (name, text) => {
-    $$(`[data-bind="${name}"]`).forEach((el) => { el.textContent = text; });
+    $$(`[data-bind="${name}"]`).forEach((el) => {
+      const page = el.closest('.page');
+      // modo batata: pausa updates que não são da página atual
+      if (isPotato() && page && !page.classList.contains('active')) return;
+      el.textContent = text;
+    });
   };
 
   const setBar = (name, percent, tone = '') => {
@@ -617,6 +622,8 @@
     if (!containers.length) return;
     const max = Math.max(...samples, 1);
     containers.forEach((container) => {
+      const page = container.closest('.page');
+      if (isPotato() && page && !page.classList.contains('active')) return;
       container.innerHTML = '';
       samples.forEach((value, index) => {
         const item = document.createElement('div');
@@ -813,7 +820,7 @@
     applyPerfMode(enabled);
   }
 
-  function measureUiFps(durationMs = 5000) {
+  function measureUiFps(durationMs = 5000, detailBind = 'boost-fps-detail') {
     return new Promise((resolve) => {
       const deltas = [];
       let started = 0;
@@ -832,7 +839,7 @@
         frames += 1;
         const elapsed = now - started;
         if (elapsed < durationMs) {
-          bind('boost-fps-detail', `Medindo… ${((durationMs - elapsed) / 1000).toFixed(1)} s restantes`);
+          bind(detailBind, `Medindo… ${((durationMs - elapsed) / 1000).toFixed(1)} s restantes`);
           requestAnimationFrame(frame);
           return;
         }
@@ -972,15 +979,11 @@
     },
   ];
 
-  async function runTargetLatency() {
-    const button = $('#boost-lat-start');
-    if (!button || button.disabled) return;
-    button.disabled = true;
+  async function measureTargets(samplesPerTarget = 5) {
     const results = {};
     for (const target of BOOST_TARGETS) {
-      ['avg', 'min', 'max', 'jitter'].forEach((key) => bind(`boost-${target.id}-${key}`, '…'));
       const samples = [];
-      for (let index = 0; index < 5; index += 1) {
+      for (let index = 0; index < samplesPerTarget; index += 1) {
         const { url, options } = target.request();
         const started = performance.now();
         try {
@@ -991,21 +994,39 @@
           // amostra perdida: segue com as demais
         }
       }
-      if (samples.length) {
-        const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
-        const jitter = samples.length > 1
-          ? samples.slice(1).reduce((acc, value, i) => acc + Math.abs(value - samples[i]), 0) / (samples.length - 1)
-          : 0;
-        results[target.id] = { avg };
-        bind(`boost-${target.id}-avg`, `${Math.round(avg)} ms`);
-        bind(`boost-${target.id}-min`, `${Math.round(Math.min(...samples))} ms`);
-        bind(`boost-${target.id}-max`, `${Math.round(Math.max(...samples))} ms`);
-        bind(`boost-${target.id}-jitter`, `${Math.round(jitter)} ms`);
+      if (!samples.length) {
+        results[target.id] = null;
+        continue;
+      }
+      const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
+      const jitter = samples.length > 1
+        ? samples.slice(1).reduce((acc, value, i) => acc + Math.abs(value - samples[i]), 0) / (samples.length - 1)
+        : 0;
+      results[target.id] = { samples, avg, min: Math.min(...samples), max: Math.max(...samples), jitter };
+    }
+    return results;
+  }
+
+  async function runTargetLatency() {
+    const button = $('#boost-lat-start');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    BOOST_TARGETS.forEach((target) => {
+      ['avg', 'min', 'max', 'jitter'].forEach((key) => bind(`boost-${target.id}-${key}`, '…'));
+    });
+    const results = await measureTargets();
+    BOOST_TARGETS.forEach((target) => {
+      const value = results[target.id];
+      if (value) {
+        bind(`boost-${target.id}-avg`, `${Math.round(value.avg)} ms`);
+        bind(`boost-${target.id}-min`, `${Math.round(value.min)} ms`);
+        bind(`boost-${target.id}-max`, `${Math.round(value.max)} ms`);
+        bind(`boost-${target.id}-jitter`, `${Math.round(value.jitter)} ms`);
       } else {
         ['avg', 'min', 'max', 'jitter'].forEach((key) => bind(`boost-${target.id}-${key}`, 'falhou'));
       }
-    }
-    const entries = Object.entries(results).sort((a, b) => a[1].avg - b[1].avg);
+    });
+    const entries = Object.entries(results).filter(([, value]) => value).sort((a, b) => a[1].avg - b[1].avg);
     if (entries.length) {
       const best = BOOST_TARGETS.find((target) => target.id === entries[0][0]);
       bind('boost-lat-fastest', `Mais rápido agora: ${best.label} (${Math.round(entries[0][1].avg)} ms).`);
@@ -1013,6 +1034,142 @@
       bind('boost-lat-fastest', 'Nenhum alvo respondeu. Verifique a conexão.');
     }
     button.disabled = false;
+  }
+
+  // ------------------------------------------------------------------ modo batata
+  const POTATO_KEY = 'oo-potato-mode';
+  const NET_POLL_MS = 20000;
+  const netPollState = { timer: 0 };
+  const potatoState = { running: false };
+
+  function isPotato() {
+    return document.body.classList.contains('potato-mode');
+  }
+
+  function scheduleNetPoll() {
+    window.clearInterval(netPollState.timer);
+    const interval = isPotato() ? NET_POLL_MS * 2 : NET_POLL_MS;
+    netPollState.timer = window.setInterval(() => {
+      if (document.hidden) return;
+      renderOnlineStatus();
+      renderConnection();
+    }, interval);
+  }
+
+  function setPotatoMode(enabled, { remember = true } = {}) {
+    document.body.classList.toggle('potato-mode', enabled);
+    const toggle = $('#potato-toggle');
+    if (toggle) {
+      toggle.classList.toggle('on', enabled);
+      toggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      const label = $('.potato-label', toggle);
+      if (label) label.textContent = enabled ? 'Ligado' : 'Desligado';
+    }
+    if (remember) {
+      try {
+        localStorage.setItem(POTATO_KEY, enabled ? '1' : '0');
+      } catch {
+        // sem persistência em modo privado
+      }
+    }
+    scheduleNetPoll();
+  }
+
+  function restorePotatoMode() {
+    let enabled = false;
+    try {
+      enabled = localStorage.getItem(POTATO_KEY) === '1';
+    } catch {
+      enabled = false;
+    }
+    setPotatoMode(enabled, { remember: false });
+  }
+
+  function readConnectionSnapshot() {
+    const conn = getConnection();
+    const online = navigator.onLine;
+    if (!conn) {
+      return { text: online ? 'online · sem detalhes' : 'offline', type: null };
+    }
+    const type = conn.effectiveType || conn.type || null;
+    const downlink = typeof conn.downlink === 'number' ? conn.downlink : null;
+    const rtt = typeof conn.rtt === 'number' ? conn.rtt : null;
+    return {
+      text: [
+        type ? String(type).toUpperCase() : (online ? 'online' : 'offline'),
+        downlink != null ? `${formatNumber(downlink, 1)} Mbps` : null,
+        rtt != null ? `${rtt} ms` : null,
+      ].filter(Boolean).join(' · '),
+      type,
+    };
+  }
+
+  async function measureLatencySummary() {
+    const results = await measureTargets();
+    const values = Object.values(results).filter(Boolean);
+    if (!values.length) return null;
+    return {
+      avg: values.reduce((sum, item) => sum + item.avg, 0) / values.length,
+      jitter: values.reduce((sum, item) => sum + item.jitter, 0) / values.length,
+    };
+  }
+
+  async function runPotatoBoost() {
+    if (potatoState.running) return;
+    potatoState.running = true;
+    const button = $('#potato-measure');
+    if (button) button.disabled = true;
+    ['fps', 'low', 'lat', 'jit', 'conn'].forEach((row) => {
+      bind(`potato-${row}-before`, '…');
+      bind(`potato-${row}-after`, '…');
+    });
+    bind('potato-summary', 'Medindo… isso leva ~30 s.');
+
+    const wasOn = isPotato();
+    try {
+      setPotatoMode(false, { remember: false });
+      bind('potato-measure-detail', '1/4 · visual normal: medindo FPS por 5 s…');
+      await nextFrame();
+      const fpsBefore = await measureUiFps(5000, 'potato-measure-detail');
+      bind('potato-measure-detail', '2/4 · visual normal: testando a latência…');
+      const latBefore = await measureLatencySummary();
+      const connBefore = readConnectionSnapshot();
+
+      setPotatoMode(true, { remember: false });
+      bind('potato-measure-detail', '3/4 · modo batata: medindo FPS por 5 s…');
+      await nextFrame();
+      const fpsAfter = await measureUiFps(5000, 'potato-measure-detail');
+      bind('potato-measure-detail', '4/4 · modo batata: testando a latência…');
+      const latAfter = await measureLatencySummary();
+      const connAfter = readConnectionSnapshot();
+
+      bind('potato-fps-before', `${formatNumber(fpsBefore.avg, 1)} FPS`);
+      bind('potato-fps-after', `${formatNumber(fpsAfter.avg, 1)} FPS`);
+      bind('potato-low-before', `${formatNumber(fpsBefore.low1, 1)} FPS`);
+      bind('potato-low-after', `${formatNumber(fpsAfter.low1, 1)} FPS`);
+      bind('potato-lat-before', latBefore ? `${Math.round(latBefore.avg)} ms` : 'indisponível');
+      bind('potato-lat-after', latAfter ? `${Math.round(latAfter.avg)} ms` : 'indisponível');
+      bind('potato-jit-before', latBefore ? `${Math.round(latBefore.jitter)} ms` : 'indisponível');
+      bind('potato-jit-after', latAfter ? `${Math.round(latAfter.jitter)} ms` : 'indisponível');
+      bind('potato-conn-before', connBefore.text);
+      bind('potato-conn-after', connAfter.text);
+
+      const gain = fpsBefore.avg > 0 ? ((fpsAfter.avg - fpsBefore.avg) / fpsBefore.avg) * 100 : null;
+      const parts = [
+        gain != null ? `${gain >= 0 ? '+' : ''}${formatNumber(gain, 0)}% FPS` : 'FPS indisponível',
+        latAfter ? `${Math.round(latAfter.avg)} ms de latência` : 'latência indisponível',
+        connAfter.type ? `conexão ${String(connAfter.type).toUpperCase()}` : (navigator.onLine ? 'conexão online' : 'conexão offline'),
+      ];
+      bind('potato-summary', `Boost: ${parts.join(' · ')}.`);
+      bind('potato-measure-detail', 'Medição concluída. O modo voltou ao estado anterior.');
+    } catch (error) {
+      bind('potato-summary', `Medição falhou: ${errorText(error)}.`);
+      bind('potato-measure-detail', 'Não foi possível medir tudo agora.');
+    } finally {
+      setPotatoMode(wasOn);
+      potatoState.running = false;
+      if (button) button.disabled = false;
+    }
   }
 
   // ------------------------------------------------------------------ celulares
@@ -1401,6 +1558,10 @@ void main() {
       bind('gpu-detail', 'Pausado ao sair da página.');
     }
     if (target === 'home') requestAnimationFrame(renderScore);
+    if (target === 'celulares') {
+      renderCheckProgress('a13');
+      renderCheckProgress('a50');
+    }
   }
 
   function initNavigation() {
@@ -1506,6 +1667,18 @@ void main() {
 
     // Celulares
     initCelulares();
+
+    // Modo batata
+    restorePotatoMode();
+    const potatoToggle = $('#potato-toggle');
+    if (potatoToggle) {
+      potatoToggle.addEventListener('click', () => {
+        const enabled = !isPotato();
+        setPotatoMode(enabled);
+        toast(enabled ? 'Modo batata ligado: visual mínimo e menos updates.' : 'Modo batata desligado: visual normal de volta.');
+      });
+    }
+    $('#potato-measure')?.addEventListener('click', runPotatoBoost);
 
     // Manutenção
     ['cleanup-start', 'quick-clear', 'boost-clear'].forEach((id) => {

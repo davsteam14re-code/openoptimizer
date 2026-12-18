@@ -1132,6 +1132,125 @@ details strong { color: var(--text); font-weight: 600; }
   transition: none !important;
 }
 
+/* ------------------------------------------------------------------ modo batata */
+.potato-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.potato-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+
+.potato-pill.on {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent-hover);
+  box-shadow: 0 0 0 3px var(--accent-glow-weak);
+}
+
+.potato-pill.on .potato-dot { background: #fff; }
+
+.potato-summary {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--accent-border);
+  background: var(--accent-soft);
+}
+
+body.potato-mode { background: #0b0e14; }
+
+.potato-mode .topbar,
+.potato-mode .tabbar,
+.potato-mode .card,
+.potato-mode .tile,
+.potato-mode .toast,
+.potato-mode .status,
+.potato-mode .stat,
+.potato-mode .check-item,
+.potato-mode .lat-target,
+.potato-mode .model-chip,
+.potato-mode details,
+.potato-mode .settings-help,
+.potato-mode .tip {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+.potato-mode .card,
+.potato-mode .tile {
+  background: #101319 !important;
+  border: 1px solid #2a3142 !important;
+  border-radius: 10px;
+}
+
+.potato-mode .stat,
+.potato-mode .check-item,
+.potato-mode .lat-target,
+.potato-mode details,
+.potato-mode .settings-help,
+.potato-mode .tip,
+.potato-mode .model-chip {
+  background: #0d1119 !important;
+  border: 1px solid #262d3b !important;
+  border-radius: 8px;
+}
+
+.potato-mode .topbar,
+.potato-mode .tabbar {
+  background: #0b0e14 !important;
+  border-color: #1d2330 !important;
+}
+
+.potato-mode .brand-logo,
+.potato-mode .btn-primary,
+.potato-mode .model-chip.active,
+.potato-mode .potato-pill.on {
+  background: #be123c !important;
+  box-shadow: none !important;
+}
+
+.potato-mode .bar-fill,
+.potato-mode .axis-bar span,
+.potato-mode .sample-bar .bar-visual { background: #e11d48 !important; }
+
+.potato-mode .ring-value { filter: none !important; stroke: #e11d48; }
+
+.potato-mode .card-icon {
+  background: transparent !important;
+  border: 1px solid currentColor !important;
+  color: #f43f5e !important;
+}
+
+.potato-mode svg,
+.potato-mode canvas { filter: none !important; }
+
+.potato-mode *,
+.potato-mode *::before,
+.potato-mode *::after {
+  animation: none !important;
+  transition: none !important;
+  text-shadow: none !important;
+}
+
+.potato-mode .page.active { animation: none !important; }
+
+.potato-mode .switch-track,
+.potato-mode .switch-thumb,
+.potato-mode .check-box { border-radius: 4px; }
+
 /* ------------------------------------------------------------------ tabbar */
 .tabbar {
   position: fixed;

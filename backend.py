@@ -3150,11 +3150,6 @@ def mullvad_lockdown(ativo: bool | None = None) -> dict:
     }
 
 
-def open_mullvad() -> str:
-    """Abre o aplicativo do Mullvad (nunca usa o CLI para isso)."""
-    return open_vpn_client("mullvad")
-
-
 # ---------------------------------------------------------------------------
 # Cloudflare WARP ("Open VPN" grátis): controle pelo warp-cli
 # ---------------------------------------------------------------------------

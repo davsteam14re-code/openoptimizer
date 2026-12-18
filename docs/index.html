@@ -655,6 +655,42 @@
           <article class="card">
             <header class="card-head">
               <div class="card-title">
+                <span class="card-icon tone-pink"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
+                <h3>Modo batata</h3>
+              </div>
+              <button class="potato-pill" id="potato-toggle" type="button" aria-pressed="false">
+                <span class="potato-dot" aria-hidden="true"></span>
+                <span class="potato-label">Desligado</span>
+              </button>
+            </header>
+            <p class="text">O boost mais extremo: visual mínimo (sem blur, sombras, gradientes pesados ou animações) e menos atualizações de rede. Feito para o A13 de 32 GB.</p>
+
+            <div class="boost-table">
+              <div class="boost-row boost-head"><span>Métrica</span><span>Antes</span><span>Depois</span></div>
+              <div class="boost-row"><span>FPS médio</span><strong data-bind="potato-fps-before">–</strong><strong data-bind="potato-fps-after">–</strong></div>
+              <div class="boost-row"><span>1% low</span><strong data-bind="potato-low-before">–</strong><strong data-bind="potato-low-after">–</strong></div>
+              <div class="boost-row"><span>Latência</span><strong data-bind="potato-lat-before">–</strong><strong data-bind="potato-lat-after">–</strong></div>
+              <div class="boost-row"><span>Jitter</span><strong data-bind="potato-jit-before">–</strong><strong data-bind="potato-jit-after">–</strong></div>
+              <div class="boost-row"><span>Conexão</span><strong data-bind="potato-conn-before">–</strong><strong data-bind="potato-conn-after">–</strong></div>
+            </div>
+            <p class="muted" data-bind="potato-measure-detail">Ainda não medido.</p>
+            <p class="text potato-summary" data-bind="potato-summary">Boost: aguardando medição.</p>
+            <div class="actions">
+              <button class="btn btn-primary" id="potato-measure" type="button">Medir boost</button>
+            </div>
+            <p class="note">O teste desliga e liga o modo sozinho para comparar de verdade (~30 s) e no fim devolve como estava. Nada de números inventados: o que não puder ser medido aparece como “indisponível”.</p>
+
+            <div class="tips">
+              <div class="tip ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span>Animações do sistema: ative Opções do desenvolvedor (Configurações → Sobre o telefone → Informações do software → 7× em Número da versão) e ponha as escalas em 0,5×.</span></div>
+              <div class="tip ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span>Cache dos apps: Configurações → Apps → app → Armazenamento → Limpar cache.</span></div>
+              <div class="tip ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span>Antes de jogar: feche apps em segundo plano e use o modo economia de energia.</span></div>
+              <div class="tip bad"><svg aria-hidden="true"><use href="#i-warning"/></svg><span>O navegador não muda configurações do celular: as dicas acima são manuais nos Ajustes.</span></div>
+            </div>
+          </article>
+
+          <article class="card">
+            <header class="card-head">
+              <div class="card-title">
                 <span class="card-icon tone-blue"><svg aria-hidden="true"><use href="#i-storage"/></svg></span>
                 <h3>Liberar os 32 GB</h3>
               </div>
@@ -976,7 +1012,7 @@
         <article class="card">
           <div class="brand-inline">
             <div class="brand-logo small" aria-hidden="true">ON</div>
-            <div><strong>OpenOptimizer Mobile</strong><span>v1.3.0 · PWA offline-first</span></div>
+            <div><strong>OpenOptimizer Mobile</strong><span>v1.4.0 · PWA offline-first</span></div>
           </div>
           <p class="dedication-line">Criador: <strong>Davi Nunes Oliveira</strong></p>
           <p class="dedication">Eu fiz esse app para meus amigos Vittor, Davi, João e Luís 👍</p>

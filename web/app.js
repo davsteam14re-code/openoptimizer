@@ -1257,6 +1257,8 @@ async function runAction(name, button) {
       return invoke(name, [button?.dataset.name || ''], { reload: loadVpn });
     case 'open_vpn_client':
       return invoke(name, [button?.dataset.key || '']);
+    case 'create_vpn':
+      return invoke('open_new_vpn_connection');
     case 'vpn_mullvad_connect':
       setTimeout(() => loadVpn(), 5000); // a conexão completa em segundo plano
       return invoke(name, [], { reload: loadVpn });
@@ -1277,10 +1279,20 @@ async function runAction(name, button) {
       return measureLatency();
     case 'boost_apply':
       if (settings.confirm_destructive && !window.confirm(CONFIRMS.boost_apply())) return;
-      return invoke(name, [], { reload: loadBoost });
+      return withBusy('boost_apply', async () => {
+        const result = await state.api.boost_system_apply();
+        report(result);
+        await loadBoost();
+        return result;
+      });
     case 'boost_restore':
       if (settings.confirm_destructive && !window.confirm(CONFIRMS.boost_restore())) return;
-      return invoke(name, [], { reload: loadBoost });
+      return withBusy('boost_restore', async () => {
+        const result = await state.api.boost_system_restore();
+        report(result);
+        await loadBoost();
+        return result;
+      });
     case 'heuristic_scan':
       return loadHeuristic();
     case 'quarantine_startup': {
@@ -2240,13 +2252,22 @@ function measureFps(duration = 1200) {
   return new Promise((resolve) => {
     const start = performance.now();
     let frames = 0;
+    let settled = false;
+    const finish = (now) => {
+      if (settled) return;
+      settled = true;
+      const elapsed = Math.max(1, now - start);
+      resolve({ fps: (frames / elapsed) * 1000, frames, elapsed });
+    };
+    // Se a janela não desenhar (minimizada), resolve com o que houver.
+    const guard = setTimeout(() => finish(performance.now()), duration * 2 + 500);
     function tick(now) {
       frames += 1;
       if (now - start < duration) {
         requestAnimationFrame(tick);
       } else {
-        const elapsed = now - start;
-        resolve({ fps: elapsed > 0 ? (frames / elapsed) * 1000 : 0, frames, elapsed });
+        clearTimeout(guard);
+        finish(now);
       }
     }
     requestAnimationFrame(tick);

@@ -8,7 +8,7 @@ Companheiro mobile do **OpenOptimizer** como PWA (web app instalável). Mostra i
 - **Internet**: velocidade de download real (Mbps com progresso), latência/jitter, benchmark de DNS via DoH (Cloudflare × Google), dicas contextuais e limpeza do cache do app.
 - **Open VPN**: liberada só com o app instalado (standalone). Traz apps grátis oficiais (Cloudflare WARP/1.1.1.1, Proton VPN, Mullvad), como ativar a VPN no Android/iPhone, aviso de segurança, teste de rede antes/depois e link da versão PC.
 - **Boost**: FPS da própria interface (média e 1% low), modo desempenho persistente (sem blur/sombras/animações), comparativo WebGL em 100%/75%/50%, latência por alvo HTTPS, DNS mais rápido e dicas.
-- **Celulares**: detecção (quando possível) e escolha manual de Galaxy A13 (32 GB) e Galaxy A50 (Android 11 sem updates), com checklists salvos no aparelho.
+- **Celulares**: detecção (quando possível) e escolha manual de Galaxy A13 (32 GB) e Galaxy A50 (Android 11 sem updates), com checklists salvos no aparelho e o "Modo batata" do A13 (visual mínimo + medição antes/depois de FPS, latência e conexão).
 - **Otimizar**: limpeza do próprio PWA com tamanho antes/depois, benchmark e stress de GPU WebGL (com botão parar).
 - **Guia**: o que dá e o que não dá no celular, instalação do PWA, links úteis e créditos.
 
