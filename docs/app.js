@@ -1042,12 +1042,26 @@
   const netPollState = { timer: 0 };
   const potatoState = { running: false };
 
+  const POTATO_LABELS = ['Desligado', 'Ligado', 'Supremo'];
+
+  function potatoLevel() {
+    if (document.body.classList.contains('potato-supreme')) return 2;
+    return document.body.classList.contains('potato-mode') ? 1 : 0;
+  }
+
   function isPotato() {
-    return document.body.classList.contains('potato-mode');
+    return potatoLevel() >= 1;
+  }
+
+  function isSupreme() {
+    return potatoLevel() === 2;
   }
 
   function scheduleNetPoll() {
     window.clearInterval(netPollState.timer);
+    netPollState.timer = 0;
+    // supremo: nenhum update periódico; a página ativa se atualiza ao navegar
+    if (isSupreme()) return;
     const interval = isPotato() ? NET_POLL_MS * 2 : NET_POLL_MS;
     netPollState.timer = window.setInterval(() => {
       if (document.hidden) return;
@@ -1056,33 +1070,53 @@
     }, interval);
   }
 
-  function setPotatoMode(enabled, { remember = true } = {}) {
-    document.body.classList.toggle('potato-mode', enabled);
-    const toggle = $('#potato-toggle');
-    if (toggle) {
-      toggle.classList.toggle('on', enabled);
-      toggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+  function setPotatoLevel(level, { remember = true } = {}) {
+    const safe = [0, 1, 2].includes(level) ? level : 0;
+    document.body.classList.toggle('potato-mode', safe >= 1);
+    document.body.classList.toggle('potato-supreme', safe === 2);
+    $$('[data-potato-toggle]').forEach((toggle) => {
+      toggle.classList.toggle('on', safe >= 1);
+      toggle.classList.toggle('supreme', safe === 2);
+      toggle.setAttribute('aria-pressed', safe >= 1 ? 'true' : 'false');
+      toggle.setAttribute('aria-label', `Modo batata: ${POTATO_LABELS[safe]}. Toque para alternar.`);
       const label = $('.potato-label', toggle);
-      if (label) label.textContent = enabled ? 'Ligado' : 'Desligado';
-    }
+      if (label) label.textContent = POTATO_LABELS[safe];
+    });
     if (remember) {
       try {
-        localStorage.setItem(POTATO_KEY, enabled ? '1' : '0');
+        localStorage.setItem(POTATO_KEY, String(safe));
       } catch {
         // sem persistência em modo privado
       }
     }
     scheduleNetPoll();
+    renderMovieHistory();
   }
 
   function restorePotatoMode() {
-    let enabled = false;
+    let level = 0;
     try {
-      enabled = localStorage.getItem(POTATO_KEY) === '1';
+      const raw = localStorage.getItem(POTATO_KEY);
+      level = raw === '2' ? 2 : raw === '1' ? 1 : 0;
     } catch {
-      enabled = false;
+      level = 0;
     }
-    setPotatoMode(enabled, { remember: false });
+    setPotatoLevel(level, { remember: false });
+  }
+
+  function cyclePotatoLevel() {
+    setPotatoLevel((potatoLevel() + 1) % 3);
+    toast([
+      'Modo batata desligado.',
+      'Modo batata ligado: visual mínimo.',
+      'Modo batata supremo: sem updates periódicos e histórico mínimo.',
+    ][potatoLevel()]);
+  }
+
+  function ensurePotatoAccessible() {
+    if (!isPotato()) return;
+    const visible = $$('[data-potato-toggle]').some((toggle) => !toggle.closest('[hidden]'));
+    if (!visible) setPotatoLevel(0);
   }
 
   function readConnectionSnapshot() {
@@ -1117,17 +1151,17 @@
   async function runPotatoBoost() {
     if (potatoState.running) return;
     potatoState.running = true;
-    const button = $('#potato-measure');
-    if (button) button.disabled = true;
+    const buttons = $$('[data-potato-measure]');
+    buttons.forEach((button) => { button.disabled = true; });
     ['fps', 'low', 'lat', 'jit', 'conn'].forEach((row) => {
       bind(`potato-${row}-before`, '…');
       bind(`potato-${row}-after`, '…');
     });
     bind('potato-summary', 'Medindo… isso leva ~30 s.');
 
-    const wasOn = isPotato();
+    const wasLevel = potatoLevel();
     try {
-      setPotatoMode(false, { remember: false });
+      setPotatoLevel(0, { remember: false });
       bind('potato-measure-detail', '1/4 · visual normal: medindo FPS por 5 s…');
       await nextFrame();
       const fpsBefore = await measureUiFps(5000, 'potato-measure-detail');
@@ -1135,7 +1169,7 @@
       const latBefore = await measureLatencySummary();
       const connBefore = readConnectionSnapshot();
 
-      setPotatoMode(true, { remember: false });
+      setPotatoLevel(1, { remember: false });
       bind('potato-measure-detail', '3/4 · modo batata: medindo FPS por 5 s…');
       await nextFrame();
       const fpsAfter = await measureUiFps(5000, 'potato-measure-detail');
@@ -1166,9 +1200,9 @@
       bind('potato-summary', `Medição falhou: ${errorText(error)}.`);
       bind('potato-measure-detail', 'Não foi possível medir tudo agora.');
     } finally {
-      setPotatoMode(wasOn);
+      setPotatoLevel(wasLevel);
       potatoState.running = false;
-      if (button) button.disabled = false;
+      buttons.forEach((button) => { button.disabled = false; });
     }
   }
 
@@ -1200,6 +1234,18 @@
     { id: 'redmi-a5', brand: 'Xiaomi', name: 'Redmi A5', year: 2025, price: 'R$ 600–800', ram: 4, storage: 64, system: 'Android 15 (Go)', android: 15 },
     { id: 'poco-c75', brand: 'Poco', name: 'Poco C75', year: 2024, price: 'R$ 800–1.000', ram: 6, storage: 128, system: 'Android 14 (HyperOS)', android: 14 },
     { id: 'iphone-se-3', brand: 'Apple', name: 'iPhone SE (3ª geração)', year: 2022, price: 'R$ 1.800–2.400', ram: 4, storage: 64, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'iphone-12', brand: 'Apple', name: 'iPhone 12', year: 2020, price: 'R$ 2.500–3.000', ram: 4, storage: 64, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'samsung-s23', brand: 'Samsung', name: 'Galaxy S23', year: 2023, price: 'R$ 2.700–3.200', ram: 8, storage: 128, system: 'Android 13 (One UI 5.1)', android: 13 },
+    { id: 'samsung-s23-fe', brand: 'Samsung', name: 'Galaxy S23 FE', year: 2023, price: 'R$ 3.000–3.500', ram: 8, storage: 128, system: 'Android 14 (One UI 6)', android: 14 },
+    { id: 'iphone-14', brand: 'Apple', name: 'iPhone 14', year: 2022, price: 'R$ 3.100–3.600', ram: 6, storage: 128, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'moto-edge-50', brand: 'Motorola', name: 'Moto Edge 50', year: 2024, price: 'R$ 3.200–3.800', ram: 8, storage: 256, system: 'Android 14', android: 14 },
+    { id: 'samsung-s24-plus', brand: 'Samsung', name: 'Galaxy S24+', year: 2024, price: 'R$ 3.800–4.400', ram: 12, storage: 256, system: 'Android 14 (One UI 6.1)', android: 14 },
+    { id: 'iphone-13-pro', brand: 'Apple', name: 'iPhone 13 Pro', year: 2021, price: 'R$ 3.600–4.200', ram: 6, storage: 128, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'galaxy-z-flip5', brand: 'Samsung', name: 'Galaxy Z Flip5', year: 2023, price: 'R$ 4.000–4.600', ram: 8, storage: 256, system: 'Android 13 (One UI 5.1)', android: 13 },
+    { id: 'iphone-15-pro', brand: 'Apple', name: 'iPhone 15 Pro', year: 2023, price: 'R$ 4.300–5.000', ram: 8, storage: 128, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'samsung-s24-ultra', brand: 'Samsung', name: 'Galaxy S24 Ultra', year: 2024, price: 'R$ 4.500–5.200', ram: 12, storage: 256, system: 'Android 14 (One UI 6.1)', android: 14 },
+    { id: 'iphone-16', brand: 'Apple', name: 'iPhone 16', year: 2024, price: 'R$ 4.600–5.300', ram: 8, storage: 128, system: 'iOS (suporte da Apple)', android: null },
+    { id: 'iphone-15-pro-max', brand: 'Apple', name: 'iPhone 15 Pro Max', year: 2023, price: 'R$ 4.800–5.500', ram: 8, storage: 256, system: 'iOS (suporte da Apple)', android: null },
   ];
 
   const normalizeText = (value) => String(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -1371,10 +1417,10 @@
     const index = celularState.myPhones.indexOf(id);
     if (index === -1) return;
     celularState.myPhones.splice(index, 1);
-    // o botão do modo batata mora no cartão do A13: não deixa o modo ligado sem acesso
-    if (id === 'a13' && isPotato()) setPotatoMode(false);
     saveMyPhones();
     renderMyPhones();
+    // se não sobrou nenhum cartão com a pill, o modo batata não pode ficar ligado sem acesso
+    ensurePotatoAccessible();
     toast(`${catalogById(id)?.name || 'Celular'} removido.`);
   }
 
@@ -1441,7 +1487,9 @@
       const remove = event.target.closest('[data-remove-phone]');
       if (remove) { removePhone(remove.dataset.removePhone); return; }
       const reset = event.target.closest('[data-check-reset]');
-      if (reset) resetChecklist(reset.dataset.checkReset);
+      if (reset) { resetChecklist(reset.dataset.checkReset); return; }
+      const see = event.target.closest('[data-see-phone]');
+      if (see) openPhoneCard(see.dataset.seePhone);
     });
     const search = $('#phone-search');
     if (search) {
@@ -1455,10 +1503,148 @@
     renderMyPhones();
   }
 
+  // ------------------------------------------------------------------ melhoria
+  const IMPROVE_LIMIT_DEFAULT = 1900;
+
+  function priceRange(model) {
+    const numbers = [...String(model.price).matchAll(/[\d.]+/g)]
+      .map((match) => Number(match[0].replace(/\./g, '')))
+      .filter((value) => value >= 100);
+    return { from: numbers[0] || 0, to: numbers[1] || numbers[0] || 0 };
+  }
+
+  function phoneScore(model) {
+    const ram = Math.min(model.ram, 16) * 4;
+    const storage = Math.min(model.storage, 512) / 16;
+    const age = clamp(model.year - 2017, 0, 10) * 3;
+    const system = model.android == null ? 9 : clamp(model.android - 8, 0, 8) * 2;
+    return ram + storage + age + system;
+  }
+
+  function currentCatalogModel() {
+    const detected = detectPhoneModel();
+    if (detected) return catalogById(detected);
+    const saved = (celularState.myPhones || [])[0];
+    return saved ? catalogById(saved) : null;
+  }
+
+  function renderImproveDevice() {
+    const model = currentCatalogModel();
+    const container = $('#improve-weakness');
+    if (!model) {
+      bind('improve-device-chip', 'sem aparelho');
+      bind('improve-device', 'Nenhum aparelho identificado. Adicione um celular em “Meus celulares” ou use a busca da aba Celulares.');
+      if (container) container.innerHTML = '';
+      return;
+    }
+    bind('improve-device-chip', model.brand);
+    bind('improve-device', `${model.brand} ${model.name} · ${model.year} · ${model.system} · ${model.ram} GB RAM · ${model.storage} GB`);
+    const weakness = [
+      { label: 'Armazenamento', value: `${model.storage} GB`, tone: model.storage < 64 ? 'crit' : model.storage < 128 ? 'warn' : '' },
+      { label: 'RAM', value: `${model.ram} GB`, tone: model.ram <= 4 ? 'crit' : model.ram < 8 ? 'warn' : '' },
+      { label: 'Ano', value: String(model.year), tone: model.year <= 2020 ? 'crit' : model.year <= 2022 ? 'warn' : '' },
+      { label: 'Sistema', value: model.system, tone: model.android != null && model.android <= 11 ? 'crit' : model.android != null && model.android <= 13 ? 'warn' : '' },
+    ];
+    if (!container) return;
+    container.innerHTML = '';
+    weakness.forEach((item) => {
+      const stat = document.createElement('div');
+      stat.className = `stat ${item.tone}`.trim();
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      const value = document.createElement('strong');
+      value.textContent = item.value;
+      stat.append(label, value);
+      container.append(stat);
+    });
+  }
+
+  function whyRecommendation(model) {
+    const current = currentCatalogModel();
+    const reasons = [];
+    if (current && current.id !== model.id) {
+      if (model.ram > current.ram) reasons.push(`${model.ram} GB de RAM (seu ${current.name} tem ${current.ram} GB)`);
+      if (model.storage > current.storage) reasons.push(`${Math.max(2, Math.round(model.storage / Math.max(1, current.storage)))}× mais armazenamento (${model.storage} GB)`);
+      if (model.year > current.year) reasons.push(`mais novo (${model.year} vs ${current.year})`);
+      if (model.android != null && current.android != null && model.android > current.android) reasons.push(`Android ${model.android} contra ${current.android}`);
+    }
+    if (!reasons.length) {
+      if (model.ram >= 8) reasons.push(`${model.ram} GB de RAM para jogos e vários apps`);
+      if (model.storage >= 256) reasons.push(`${model.storage} GB de espaço`);
+      if (model.year >= 2024) reasons.push('modelo recente');
+      if (model.android == null) reasons.push('iOS com suporte da Apple');
+      else if (model.android >= 14) reasons.push('sistema atualizado');
+    }
+    if (!reasons.length) reasons.push('a melhor pontuação dentro do seu limite');
+    return reasons.slice(0, 2).join(' · ');
+  }
+
+  function buildImproveCard(model, index) {
+    const card = document.createElement('article');
+    card.className = 'card improve-card';
+    card.dataset.improveCard = model.id;
+    const query = encodeURIComponent(`${model.brand} ${model.name}`);
+    const shops = [
+      ['Mercado Livre', `https://lista.mercadolivre.com.br/${query}`],
+      ['Amazon', `https://www.amazon.com.br/s?k=${query}`],
+      ['Shopee', `https://shopee.com.br/search?keyword=${query}`],
+      ['OLX', `https://www.olx.com.br/brasil?q=${query}`],
+    ];
+    card.innerHTML = `
+      <header class="card-head">
+        <div class="card-title">
+          <span class="card-icon tone-green"><svg aria-hidden="true"><use href="#i-boost"/></svg></span>
+          <h3>${index + 1}º · ${model.brand} ${model.name}</h3>
+        </div>
+        <span class="chip">${model.price}</span>
+      </header>
+      <p class="text">${model.ram} GB RAM · ${model.storage} GB · ${model.system} · ${model.year}</p>
+      <div class="why-line"><span class="why-tag">Laren</span><span>${whyRecommendation(model)}</span></div>
+      <div class="actions">
+        <button class="btn btn-ghost" type="button" data-see-phone="${model.id}">Ver dicas</button>
+      </div>
+      <div class="shop-row">
+        ${shops.map(([label, url]) => `<a class="btn btn-xs btn-ghost" href="${url}" target="_blank" rel="noopener">${label}</a>`).join('')}
+      </div>
+    `;
+    return card;
+  }
+
+  function renderImprove() {
+    const slider = $('#improve-limit');
+    const limit = slider ? Number(slider.value) || IMPROVE_LIMIT_DEFAULT : IMPROVE_LIMIT_DEFAULT;
+    bind('improve-limit-chip', `R$ ${formatNumber(limit)}`);
+    const container = $('#improve-results');
+    if (!container) return;
+    container.innerHTML = '';
+    const picks = PHONE_CATALOG
+      .map((model) => ({ model, range: priceRange(model) }))
+      .filter((item) => item.range.from > 0 && item.range.from <= limit)
+      .sort((a, b) => phoneScore(b.model) - phoneScore(a.model) || a.range.from - b.range.from)
+      .slice(0, 3);
+    picks.forEach((item, index) => container.append(buildImproveCard(item.model, index)));
+    bind('improve-count', `${picks.length} de ${PHONE_CATALOG.length}`);
+    const empty = $('#improve-empty');
+    if (empty) empty.hidden = picks.length > 0;
+  }
+
+  function openPhoneCard(id) {
+    if (!celularState.myPhones.includes(id)) addPhone(id);
+    showPage('celulares');
+    const target = document.querySelector(`[data-phone-card="${id}"]`) || document.querySelector(`[data-model-section="${id}"]`);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function initMelhoria() {
+    $('#improve-limit')?.addEventListener('input', renderImprove);
+    renderImproveDevice();
+    renderImprove();
+  }
+
   // ------------------------------------------------------------------ filmes
   const MOVIE_HISTORY_KEY = 'oo-movie-history';
   const NUVIO_STORE = 'https://play.google.com/store/apps/details?id=com.nuvio.app';
-  const movieState = { service: 'netflix', fallbackTimer: 0, speechTimer: 0, searchToken: 0 };
+  const movieState = { service: 'netflix', fallbackTimer: 0, speechTimer: 0, searchToken: 0, hideHandler: null };
 
   const STREAMING_SERVICES = [
     { id: 'netflix', label: 'Netflix', color: '#e50914', scheme: 'netflix://', search: (q) => `https://www.netflix.com/search?q=${encodeURIComponent(q)}` },
@@ -1466,7 +1652,16 @@
     { id: 'disney', label: 'Disney+', color: '#1f57d6', scheme: 'disneyplus://', search: (q) => `https://www.disneyplus.com/search?q=${encodeURIComponent(q)}` },
     { id: 'max', label: 'Max', color: '#7b2ff2', scheme: 'max://', search: (q) => `https://play.max.com/search?q=${encodeURIComponent(q)}` },
     { id: 'youtube', label: 'YouTube', color: '#ff0033', scheme: 'youtube://', search: (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` },
+    { id: 'ytmusic', label: 'YouTube Music', color: '#ff0033', scheme: 'youtubemusic://', search: (q) => `https://music.youtube.com/search?q=${encodeURIComponent(q)}` },
+    { id: 'spotify', label: 'Spotify', color: '#1db954', scheme: 'spotify://', search: (q) => `https://open.spotify.com/search/${encodeURIComponent(q)}` },
+    { id: 'deezer', label: 'Deezer', color: '#a238ff', scheme: 'deezer://', search: (q) => `https://www.deezer.com/search/${encodeURIComponent(q)}` },
     { id: 'globoplay', label: 'Globoplay', color: '#e51a2d', scheme: 'globoplay://', search: (q) => `https://globoplay.globo.com/busca/?q=${encodeURIComponent(q)}` },
+    { id: 'twitch', label: 'Twitch', color: '#9146ff', scheme: 'twitch://', search: (q) => `https://www.twitch.tv/search?term=${encodeURIComponent(q)}` },
+    { id: 'crunchyroll', label: 'Crunchyroll', color: '#f47521', scheme: 'crunchyroll://', search: (q) => `https://www.crunchyroll.com/search?q=${encodeURIComponent(q)}` },
+    { id: 'paramount', label: 'Paramount+', color: '#0064ff', scheme: 'paramountplus://', search: (q) => `https://www.paramountplus.com/search/?q=${encodeURIComponent(q)}` },
+    { id: 'appletv', label: 'Apple TV+', color: '#94a3b8', scheme: 'videos://', search: (q) => `https://tv.apple.com/search?term=${encodeURIComponent(q)}` },
+    { id: 'plutotv', label: 'Pluto TV', color: '#facc15', scheme: 'plutotv://', search: (q) => `https://pluto.tv/br/search?q=${encodeURIComponent(q)}` },
+    { id: 'stremio', label: 'Stremio', color: '#6d28d9', scheme: 'stremio://', search: () => 'https://web.stremio.com' },
     { id: 'nuvio', label: 'Nuvio', color: '#8b5cf6', scheme: 'intent://#Intent;package=com.nuvio.app;end', search: null, store: NUVIO_STORE },
     { id: 'navegador', label: 'Navegador', color: '#cbd5e1', scheme: null, search: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}` },
   ];
@@ -1482,10 +1677,16 @@
     });
   }
 
+  const movieHistoryLimit = () => (isSupreme() ? 1 : 5);
+
   function loadMovieHistory() {
     try {
       const value = JSON.parse(localStorage.getItem(MOVIE_HISTORY_KEY) || '[]');
-      return Array.isArray(value) ? value.filter((item) => item && item.movie).slice(0, 5) : [];
+      if (!Array.isArray(value)) return [];
+      return value
+        .filter((item) => item && typeof item.movie === 'string' && item.movie.trim())
+        .map((item) => ({ movie: item.movie.slice(0, 80), service: serviceById(item.service).id }))
+        .slice(0, 5);
     } catch {
       return [];
     }
@@ -1503,7 +1704,7 @@
     const container = $('#movie-history');
     if (!container) return;
     container.innerHTML = '';
-    const entries = loadMovieHistory();
+    const entries = loadMovieHistory().slice(0, movieHistoryLimit());
     const wrap = $('#movie-history-wrap');
     if (wrap) wrap.hidden = entries.length === 0;
     entries.forEach((entry) => {
@@ -1529,28 +1730,31 @@
 
   function pushMovieHistory(movie, service) {
     const entries = loadMovieHistory().filter((entry) => !(entry.movie === movie && entry.service === service));
-    entries.unshift({ movie, service });
-    saveMovieHistory(entries);
+    entries.unshift({ movie: movie.slice(0, 80), service });
+    saveMovieHistory(entries.slice(0, movieHistoryLimit()));
     renderMovieHistory();
   }
 
   function cancelFallback() {
-    if (!movieState.fallbackTimer) return;
-    window.clearTimeout(movieState.fallbackTimer);
-    movieState.fallbackTimer = 0;
+    if (movieState.fallbackTimer) {
+      window.clearTimeout(movieState.fallbackTimer);
+      movieState.fallbackTimer = 0;
+    }
+    if (movieState.hideHandler) {
+      document.removeEventListener('visibilitychange', movieState.hideHandler);
+      movieState.hideHandler = null;
+    }
   }
 
   function openDeepLink(scheme, fallbackUrl) {
     cancelFallback();
-    const onHide = () => {
+    movieState.hideHandler = () => {
       if (!document.hidden) return;
       cancelFallback();
-      document.removeEventListener('visibilitychange', onHide);
     };
-    document.addEventListener('visibilitychange', onHide);
+    document.addEventListener('visibilitychange', movieState.hideHandler);
     movieState.fallbackTimer = window.setTimeout(() => {
-      movieState.fallbackTimer = 0;
-      document.removeEventListener('visibilitychange', onHide);
+      cancelFallback();
       window.location.href = fallbackUrl;
     }, 1200);
     try {
@@ -1570,19 +1774,20 @@
     } catch {
       // segue para o fallback
     }
+    let area = null;
     try {
-      const area = document.createElement('textarea');
+      area = document.createElement('textarea');
       area.value = text;
       area.setAttribute('readonly', '');
       area.style.position = 'fixed';
       area.style.opacity = '0';
       document.body.append(area);
       area.select();
-      const ok = document.execCommand('copy');
-      area.remove();
-      return ok;
+      return document.execCommand('copy');
     } catch {
       return false;
+    } finally {
+      if (area) area.remove();
     }
   }
 
@@ -1637,10 +1842,28 @@
     }
   }
 
-  function initFilmes() {
-    $$('[data-service]').forEach((button) => {
-      button.addEventListener('click', () => setMovieService(button.dataset.service));
+  function renderServiceChips() {
+    const grid = $('#service-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    STREAMING_SERVICES.forEach((service) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'service-chip';
+      button.dataset.service = service.id;
+      button.setAttribute('aria-pressed', 'false');
+      button.style.setProperty('--dot', service.color);
+      const dot = document.createElement('span');
+      dot.className = 'service-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      button.append(dot, document.createTextNode(service.label));
+      button.addEventListener('click', () => setMovieService(service.id));
+      grid.append(button);
     });
+  }
+
+  function initFilmes() {
+    renderServiceChips();
     const form = $('#movie-form');
     const input = $('#movie-input');
     if (form) {
@@ -1769,6 +1992,268 @@
       face.style.top = '';
       toast('Laren de volta ao lugar original.');
     });
+  }
+
+  // ------------------------------------------------------------------ assistente
+  const ASSISTANT_TABS = [
+    ['Início', 'pontuação mobile e dados do aparelho (bateria, RAM, tela, conexão)'],
+    ['Internet', 'download real, latência/jitter e DNS via DoH'],
+    ['VPN', 'a Open VPN: por que um PWA não liga a VPN, apps oficiais e teste antes/depois'],
+    ['Boost', 'FPS da interface, modo desempenho, WebGL por resolução, latência por alvo e DNS'],
+    ['Celulares', 'catálogo com busca, Meus celulares, checklists e modo batata supremo'],
+    ['Melhoria', 'seu aparelho, orçamento e as 3 melhores trocas dentro do limite'],
+    ['Filmes', 'abre o app ou site do streaming certo para achar filme/música'],
+    ['Otimizar', 'limpeza do cache do app e benchmark/stress de GPU'],
+    ['Guia', 'o que dá e o que não dá, instalação do PWA e links'],
+    ['Assistente', 'eu: respostas locais por regras, sem LLM'],
+  ];
+
+  const ASSISTANT_TOPICS = [
+    {
+      id: 'home',
+      keys: ['inicio', 'home', 'pontuacao', 'score', 'radar', 'bateria', 'memoria', 'tela', 'aparelho', 'dispositivo'],
+      live: ['battery'],
+      answer: 'A aba Início mostra a pontuação mobile (rede, bateria, espaço e GPU) num anel e num radar, além dos cards do aparelho: bateria, memória, armazenamento, tela, conexão e navegador. É tudo leitura: nada ali altera o celular.',
+    },
+    {
+      id: 'internet',
+      keys: ['internet', 'rede', 'velocidade', 'download', 'ping', 'dns', 'wifi', 'wi-fi', 'lenta', 'lento', 'conexao', 'sinal', 'mbps'],
+      live: ['connection'],
+      answer: 'A aba Internet mede o download real (10 MB da Cloudflare), a latência e o jitter com 5 amostras e compara o DNS via DoH (Cloudflare × Google). Se está lenta: teste perto do roteador, prefira Wi-Fi 5 GHz, feche apps baixando em segundo plano e rode o teste de novo.',
+    },
+    {
+      id: 'vpn',
+      keys: ['vpn', 'open vpn', 'privacidade', 'ip', 'warp', 'mullvad', 'proton'],
+      live: ['connection'],
+      answer: 'A aba VPN é a Open VPN: um PWA não liga nem desliga a VPN do sistema, então ela mostra o guia, apps grátis oficiais (Cloudflare WARP/1.1.1.1, Proton VPN, Mullvad) e um teste de rede antes/depois. A seção completa só aparece com o app instalado na tela inicial. A VPN do Windows é configurada na versão PC.',
+    },
+    {
+      id: 'boost',
+      keys: ['boost', 'fps', 'quadro', 'desempenho', 'performance', 'webgl', 'comparativo', 'jitter', 'latencia', '1% low'],
+      live: ['connection'],
+      answer: 'A aba Boost mede o FPS da própria interface (média e 1% low em 5 s), tem o modo desempenho (sem blur/sombras/animações, salvo no aparelho), compara o WebGL em 100/75/50% de resolução, testa a latência por alvo (Cloudflare/Google) e mostra o DNS mais rápido. O navegador não muda configurações do sistema: o boost atua no app.',
+    },
+    {
+      id: 'melhoria',
+      keys: ['melhoria', 'trocar', 'comprar', 'orcamento', 'limite', 'recomendacao', 'recomendar', 'upgrade', 'novo celular', 'celular novo'],
+      live: [],
+      answer: 'A aba Melhoria mostra os pontos fracos do seu aparelho, deixa escolher um limite de orçamento (R$ 500 a 5.000) e o Laren caça no catálogo as 3 melhores escolhas dentro dele, com “Ver dicas” e links de busca em Mercado Livre, Amazon, Shopee e OLX. Os preços são estimativas do catálogo: confira nas lojas.',
+    },
+    {
+      id: 'celulares',
+      keys: ['celular', 'celulares', 'catalogo', 'modelo', 'checklist', 'batata', 'supremo', 'galaxy', 'iphone', 'redmi', 'moto', 'a13', 'a50'],
+      live: ['storage'],
+      answer: () => `A aba Celulares tem um catálogo offline de ${PHONE_CATALOG.length} modelos com busca (ignora maiúsculas e acentos), “Meus celulares” com dicas geradas por regras e checklist salvo, e os cards detalhados do A13 e do A50. O Modo batata supremo tem 3 níveis: batata reduz o visual e o polling; supremo também pausa os updates periódicos e limita o histórico de Filmes.`,
+    },
+    {
+      id: 'filmes',
+      keys: ['filme', 'filmes', 'serie', 'streaming', 'netflix', 'spotify', 'youtube music', 'deezer', 'twitch', 'crunchyroll', 'paramount', 'apple tv', 'pluto', 'stremio', 'nuvio', 'musica', 'assistir'],
+      live: [],
+      answer: 'A aba Filmes abre o app ou site do serviço escolhido (mais de 15 opções). O Laren tenta o deep link e, se o app não abrir em ~1,2 s, cai na busca web; o botão “Abrir no navegador” está sempre disponível e as últimas 5 buscas ficam em chips. No Nuvio ele copia o nome do filme e abre o app (ou a Play Store).',
+    },
+    {
+      id: 'tools',
+      keys: ['otimizar', 'ferramenta', 'ferramentas', 'limpar', 'limpeza', 'cache', 'lixeira', 'ram', 'processo', 'benchmark', 'stress', 'gpu'],
+      live: ['storage'],
+      answer: 'A aba Otimizar (Ferramentas) limpa só o cache deste PWA, com tamanho antes/depois, e roda benchmark e stress de GPU WebGL. O que não dá no celular: limpar a lixeira do sistema, liberar RAM de outros apps, encerrar processos, mexer no antivírus ou no registro - isso é da versão PC.',
+    },
+    {
+      id: 'guide',
+      keys: ['guia', 'instalar', 'instalacao', 'pwa', 'offline', 'links', 'github', 'sobre', 'permissao', 'o que da'],
+      live: [],
+      answer: 'A aba Guia lista o que dá e o que não dá no celular, como instalar o PWA (Android/iOS), links úteis, as configurações do app e os créditos. É a explicação honesta do que o navegador permite.',
+    },
+    {
+      id: 'assistant',
+      keys: ['assistente', 'laren', 'chat', 'mascote', 'macaco', 'llm'],
+      live: [],
+      answer: 'Sou o Assistente: o Laren respondendo por regras locais, sem LLM e sem rede no celular. Pergunte por uma aba ou pelo app de PC e eu explico; nas abas certas eu também mostro dados ao vivo de conexão, armazenamento e bateria.',
+    },
+    {
+      id: 'pc',
+      keys: ['pc', 'computador', 'windows', 'desktop', 'versao pc'],
+      live: [],
+      answer: 'A versão PC (OpenOptimizer para Windows) é a que otimiza de verdade: lixeira, RAM, processos, registro, antivírus e VPN do Windows. Baixe a última release em github.com/davsteam14re-code/openoptimizer/releases/latest. Este mobile é o companheiro: mede, explica e organiza.',
+    },
+  ];
+
+  const liveLines = {
+    connection: () => {
+      const conn = getConnection();
+      if (!navigator.onLine) return 'Agora: você está offline.';
+      if (!conn) return 'Agora: online (este navegador não expõe detalhes da conexão).';
+      const parts = [];
+      if (conn.effectiveType) parts.push(String(conn.effectiveType).toUpperCase());
+      if (typeof conn.downlink === 'number') parts.push(`${formatNumber(conn.downlink, 1)} Mbps`);
+      if (typeof conn.rtt === 'number') parts.push(`RTT ~${conn.rtt} ms`);
+      if (state.ping) parts.push(`último teste: ${Math.round(state.ping.avg)} ms (jitter ${Math.round(state.ping.jitter)} ms)`);
+      return parts.length ? `Agora: ${parts.join(' · ')}.` : '';
+    },
+    storage: () => {
+      if (!state.storage.quota) return 'Armazenamento do app: não exposto neste navegador.';
+      const used = state.storage.usage;
+      const quota = state.storage.quota;
+      return `Armazenamento do app agora: ${formatBytes(used)} usados de ${formatBytes(quota)} (${Math.round((used / quota) * 100)}%).`;
+    },
+    battery: () => {
+      if (state.battery.level == null) return 'Bateria: não exposta neste navegador.';
+      return `Bateria agora: ${state.battery.level}%${state.battery.charging ? ' (carregando)' : ''}.`;
+    },
+  };
+
+  const TOUR_STEPS = [
+    { target: 'home', text: 'Início: a pontuação do aparelho e os sensores em tempo real.' },
+    { target: 'internet', text: 'Internet: teste de download, latência/jitter e DNS.' },
+    { target: 'vpn', text: 'VPN: a Open VPN, com apps oficiais e teste antes/depois.' },
+    { target: 'boost', text: 'Boost: FPS da interface, modo desempenho e latência por alvo.' },
+    { target: 'celulares', text: 'Celulares: catálogo com busca, checklists e modo batata supremo.' },
+    { target: 'melhoria', text: 'Melhoria: seu aparelho, orçamento e as melhores trocas.' },
+    { target: 'filmes', text: 'Filmes: o Laren abre o app certo para achar seu filme.' },
+    { target: 'tools', text: 'Otimizar: limpeza do app e benchmark de GPU.' },
+    { target: 'guide', text: 'Guia: o que dá e o que não dá no celular, instalação e links.' },
+    { target: 'assistant', text: 'Assistente: eu, respondendo por regras locais, sem LLM.' },
+  ];
+
+  const tourState = { step: -1 };
+
+  function hasKey(text, key) {
+    return key.length <= 3
+      ? new RegExp(`(^|[^a-z0-9])${key}([^a-z0-9]|$)`).test(text)
+      : text.includes(key);
+  }
+
+  function matchTopic(text) {
+    let best = null;
+    let bestScore = 0;
+    ASSISTANT_TOPICS.forEach((topic) => {
+      const score = topic.keys.reduce((sum, key) => (hasKey(text, key) ? sum + (key.length > 3 ? 2 : 1) : sum), 0);
+      if (score > bestScore) {
+        best = topic;
+        bestScore = score;
+      }
+    });
+    return best;
+  }
+
+  function withLiveData(topic) {
+    const answer = typeof topic.answer === 'function' ? topic.answer() : topic.answer;
+    const lines = (topic.live || []).map((kind) => liveLines[kind]()).filter(Boolean);
+    return [answer, ...lines].join('\n');
+  }
+
+  function assistantGuide() {
+    return `Mapa do app:\n${ASSISTANT_TABS.map(([name, text]) => `• ${name}: ${text}`).join('\n')}\n\nPergunte por uma aba (ex.: “o que é o Boost?”) ou sobre o app de PC.`;
+  }
+
+  function answerQuestion(question) {
+    const text = String(question || '').trim();
+    if (!text) return '';
+    const normalized = normalizeText(text);
+    if (/^(oi|ola|bom dia|boa tarde|boa noite|e ai)\b/.test(normalized)) {
+      return 'Oi! Eu sou o Laren. Toque em “ajuda” para ver o mapa do app ou pergunte de uma aba.';
+    }
+    if (/obrigad|valeu|vlw/.test(normalized)) {
+      return 'De nada! Se quiser, peça outra explicação.';
+    }
+    const topic = matchTopic(normalized);
+    if (topic) return withLiveData(topic);
+    if (/(^|\s)ajuda(\s|$)/.test(normalized) || normalized === 'help') return assistantGuide();
+    return 'Não entendi essa. Tente “ajuda”, “o que é o Boost?” ou fale de uma aba (Internet, VPN, Boost, Celulares, Melhoria, Filmes, Otimizar, Guia, Assistente).';
+  }
+
+  function appendChatMessage(role, text) {
+    const log = $('#chat-log');
+    if (!log) return;
+    const message = document.createElement('div');
+    message.className = `chat-msg ${role}`;
+    if (role === 'laren') {
+      const avatar = document.createElement('span');
+      avatar.className = 'chat-avatar';
+      avatar.setAttribute('aria-hidden', 'true');
+      avatar.append(makeIcon('i-laren'));
+      message.append(avatar);
+    }
+    const bubble = document.createElement('div');
+    bubble.className = 'chat-bubble';
+    bubble.textContent = text;
+    message.append(bubble);
+    log.append(message);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function sendChat(text) {
+    const message = String(text || '').trim();
+    if (!message) return;
+    appendChatMessage('user', message);
+    appendChatMessage('laren', answerQuestion(message));
+  }
+
+  function renderTour() {
+    const step = TOUR_STEPS[tourState.step];
+    if (!step) return;
+    $$('.tab').forEach((tab) => tab.classList.toggle('tour-highlight', tab.dataset.goto === step.target));
+    bind('tour-text', `${tourState.step + 1}/${TOUR_STEPS.length} · ${step.text}`);
+    const next = $('#tour-next');
+    if (next) next.textContent = tourState.step === TOUR_STEPS.length - 1 ? 'Concluir' : 'Próximo';
+    showPage(step.target);
+  }
+
+  function startTour() {
+    tourState.step = 0;
+    const panel = $('#tour-panel');
+    if (panel) panel.hidden = false;
+    renderTour();
+  }
+
+  function nextTour() {
+    if (tourState.step >= TOUR_STEPS.length - 1) {
+      endTour();
+      return;
+    }
+    tourState.step += 1;
+    renderTour();
+  }
+
+  function endTour() {
+    tourState.step = -1;
+    const panel = $('#tour-panel');
+    if (panel) panel.hidden = true;
+    $$('.tab').forEach((tab) => tab.classList.remove('tour-highlight'));
+  }
+
+  function initAssistant() {
+    const form = $('#chat-form');
+    const input = $('#chat-input');
+    const log = $('#chat-log');
+    if (log && !log.children.length) {
+      appendChatMessage('laren', 'Oi! Sou o Laren, o assistente local deste app. Toque em “ajuda” ou pergunte de uma aba (Boost, VPN, Celulares…).');
+    }
+    if (form && input) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        sendChat(input.value);
+        input.value = '';
+        input.style.height = 'auto';
+      });
+      input.addEventListener('input', () => {
+        input.style.height = 'auto';
+        input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+      });
+      input.addEventListener('keydown', (event) => {
+        const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        if (event.key === 'Enter' && !event.shiftKey && !coarse) {
+          event.preventDefault();
+          form.requestSubmit();
+        }
+      });
+    }
+    $$('[data-suggest]').forEach((chip) => chip.addEventListener('click', () => {
+      sendChat(chip.dataset.suggest);
+      if (input) input.focus();
+    }));
+    $('#tour-start')?.addEventListener('click', startTour);
+    $('#tour-next')?.addEventListener('click', nextTour);
+    $('#tour-exit')?.addEventListener('click', endTour);
   }
 
   // ------------------------------------------------------------------ limpeza
@@ -2041,7 +2526,7 @@ void main() {
   }
 
   // ------------------------------------------------------------------ navegação
-  const PAGE_NAMES = ['home', 'internet', 'vpn', 'boost', 'celulares', 'filmes', 'tools', 'guide'];
+  const PAGE_NAMES = ['home', 'internet', 'vpn', 'boost', 'celulares', 'melhoria', 'filmes', 'tools', 'guide', 'assistant'];
 
   function showPage(name, { updateHash = true } = {}) {
     const target = PAGE_NAMES.includes(name) ? name : 'home';
@@ -2061,6 +2546,15 @@ void main() {
     }
     if (target === 'home') requestAnimationFrame(renderScore);
     if (target === 'celulares') refreshChecklists();
+    if (target === 'melhoria') {
+      renderImproveDevice();
+      renderImprove();
+    }
+    if (isSupreme()) {
+      // supremo: sem timer periódico; a página ativa atualiza ao ser aberta
+      renderOnlineStatus();
+      renderConnection();
+    }
   }
 
   function initNavigation() {
@@ -2169,19 +2663,16 @@ void main() {
 
     // Modo batata
     restorePotatoMode();
-    const potatoToggle = $('#potato-toggle');
-    if (potatoToggle) {
-      potatoToggle.addEventListener('click', () => {
-        const enabled = !isPotato();
-        setPotatoMode(enabled);
-        toast(enabled ? 'Modo batata ligado: visual mínimo e menos updates.' : 'Modo batata desligado: visual normal de volta.');
-      });
-    }
-    $('#potato-measure')?.addEventListener('click', runPotatoBoost);
+    $$('[data-potato-toggle]').forEach((toggle) => toggle.addEventListener('click', cyclePotatoLevel));
+    $$('[data-potato-measure]').forEach((button) => button.addEventListener('click', runPotatoBoost));
 
     // Filmes
     initFilmes();
     initLaren();
+
+    // Melhoria e Assistente
+    initMelhoria();
+    initAssistant();
 
     // Manutenção
     ['cleanup-start', 'quick-clear', 'boost-clear'].forEach((id) => {

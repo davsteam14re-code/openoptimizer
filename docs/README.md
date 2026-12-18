@@ -8,10 +8,12 @@ Companheiro mobile do **OpenOptimizer** como PWA (web app instalável). Mostra i
 - **Internet**: velocidade de download real (Mbps com progresso), latência/jitter, benchmark de DNS via DoH (Cloudflare × Google), dicas contextuais e limpeza do cache do app.
 - **Open VPN**: liberada só com o app instalado (standalone). Traz apps grátis oficiais (Cloudflare WARP/1.1.1.1, Proton VPN, Mullvad), como ativar a VPN no Android/iPhone, aviso de segurança, teste de rede antes/depois e link da versão PC.
 - **Boost**: FPS da própria interface (média e 1% low), modo desempenho persistente (sem blur/sombras/animações), comparativo WebGL em 100%/75%/50%, latência por alvo HTTPS, DNS mais rápido e dicas.
-- **Celulares**: catálogo offline busca por marca/modelo (22 celulares com specs aproximadas, ano e preço), "Meus celulares" salvos no aparelho com dicas geradas por regras, checklist por modelo e o "Modo batata" do A13 (visual mínimo + medição antes/depois de FPS, latência e conexão). Os cards detalhados dos amigos (A13 e A50) continuam lá.
-- **Filmes**: escolha do serviço (Netflix, Prime Video, Disney+, Max, YouTube, Globoplay, Nuvio e Navegador), o mascote Laren pergunta o filme, tenta abrir o app por deep link com fallback para a busca web em ~1,2 s, botão "Abrir no navegador" sempre disponível e histórico das 5 últimas buscas. No Nuvio ele copia o nome do filme e tenta abrir o app (com fallback para a Play Store).
+- **Celulares**: catálogo offline busca por marca/modelo (34 celulares com specs aproximadas, ano e preço), "Meus celulares" salvos no aparelho com dicas geradas por regras, checklist por modelo e o "Modo batata supremo" (A13 e A50): 3 níveis - batata reduz o visual e o polling; supremo também pausa os updates periódicos e limita o histórico de Filmes. Os cards detalhados dos amigos (A13 e A50) continuam lá.
+- **Melhoria**: aparelho atual com pontos fracos estimados, limite de orçamento (R$ 500 a 5.000) e as 3 melhores trocas do catálogo dentro dele, com "Ver dicas" e links de busca em Mercado Livre, Amazon, Shopee e OLX.
+- **Filmes**: 17 serviços (Netflix, Prime Video, Disney+, Max, YouTube, YouTube Music, Spotify, Deezer, Globoplay, Twitch, Crunchyroll, Paramount+, Apple TV+, Pluto TV, Stremio, Nuvio e Navegador), o mascote Laren pergunta o filme, tenta abrir o app por deep link com fallback para a busca web em ~1,2 s, botão "Abrir no navegador" sempre disponível e histórico das 5 últimas buscas. No Nuvio ele copia o nome do filme e tenta abrir o app (com fallback para a Play Store).
 - **Otimizar**: limpeza do próprio PWA com tamanho antes/depois, benchmark e stress de GPU WebGL (com botão parar).
 - **Guia**: o que dá e o que não dá no celular, instalação do PWA, links úteis e créditos.
+- **Assistente**: o Laren respondendo por regras locais (sem LLM nem rede): base de conhecimento de todas as abas, dados ao vivo quando faz sentido e um mini-tour "Ensina" pelas abas.
 
 ## Como abrir
 
