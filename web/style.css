@@ -1975,8 +1975,6 @@ body.hide-ping [data-card="ping"] { display: none; }
   background-size: cover, cover;
   background-position: center, center;
   background-repeat: no-repeat, no-repeat;
-  /* pixel art: não borra ao esticar com cover */
-  image-rendering: pixelated;
   opacity: 1;
   transition: opacity 0.4s ease;
 }
