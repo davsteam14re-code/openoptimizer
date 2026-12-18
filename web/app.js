@@ -4111,11 +4111,11 @@ document.addEventListener('DOMContentLoaded', () => {
   renderAll();
   const splash = document.getElementById('splash');
   if (splash) {
-    // A splash fica exatamente 2 s na tela (mesmo com o app já carregado).
+    // A splash fica exatamente 5 s na tela (mesmo com o app já carregado).
     setTimeout(() => {
       splash.classList.add('splash-hide');
       setTimeout(() => splash.remove(), 450);
-    }, 2000);
+    }, 5000);
   }
   boot().then((ready) => {
     if (ready) return;

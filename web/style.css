@@ -1971,7 +1971,7 @@ body.hide-ping [data-card="ping"] { display: none; }
   place-items: end center;
   padding-bottom: 12vh;
   background-color: #0b0e14;
-  background-image: url("../assets/splash.png"), url("../assets/banner.jpg");
+  background-image: url("splash.png"), url("banner.jpg");
   background-size: cover, cover;
   background-position: center, center;
   background-repeat: no-repeat, no-repeat;
@@ -1989,7 +1989,7 @@ body.hide-ping [data-card="ping"] { display: none; }
   font-size: 30px;
   letter-spacing: 0.6em;
   text-indent: 0.6em;
-  animation: splash-text 2s ease-in-out both;
+  animation: splash-text 5s ease-in-out both;
 }
 
 @keyframes splash-text {
