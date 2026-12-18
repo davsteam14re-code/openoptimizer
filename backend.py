@@ -713,6 +713,59 @@ def ping_latency(timeout: float = 0.8) -> float:
     raise OSError(f"Sem conexão ({last_error})" if last_error else "Sem conexão")
 
 
+PING_TARGETS = (
+    ("Cloudflare", "1.1.1.1"),
+    ("Google", "8.8.8.8"),
+    ("Quad9", "9.9.9.9"),
+    ("OpenDNS", "208.67.222.222"),
+)
+
+
+def ping_stats(samples: int = 3, timeout: float = 0.8) -> dict:
+    """Ping TCP multi-alvo (porta 53): média, mínima, máxima e jitter.
+
+    Usa o mesmo método do ping_latency (conexão TCP cronometrada), agora
+    repetido em vários alvos públicos. Levanta OSError se nada responder.
+    """
+    samples = max(1, min(int(samples or 3), 5))
+    targets: list[dict] = []
+    everything: list[float] = []
+    deltas: list[float] = []
+    for name, host in PING_TARGETS:
+        values: list[float] = []
+        for _ in range(samples):
+            start = time.perf_counter()
+            try:
+                with socket.create_connection((host, 53), timeout=timeout):
+                    values.append((time.perf_counter() - start) * 1000.0)
+            except OSError:
+                continue
+        if not values:
+            continue
+        for index in range(1, len(values)):
+            deltas.append(abs(values[index] - values[index - 1]))
+        everything.extend(values)
+        targets.append(
+            {
+                "name": name,
+                "host": host,
+                "avg_ms": round(sum(values) / len(values), 1),
+                "min_ms": round(min(values), 1),
+                "max_ms": round(max(values), 1),
+            }
+        )
+    if not everything:
+        raise OSError("Sem conexão: nenhum alvo respondeu.")
+    return {
+        "targets": targets,
+        "samples": len(everything),
+        "avg_ms": round(sum(everything) / len(everything), 1),
+        "min_ms": round(min(everything), 1),
+        "max_ms": round(max(everything), 1),
+        "jitter_ms": round(sum(deltas) / len(deltas), 1) if deltas else 0.0,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Rede: cache DNS
 # ---------------------------------------------------------------------------
@@ -784,6 +837,64 @@ def dns_servers() -> list[dict]:
             }
         )
     return items
+
+
+_DNS_TEST_SERVERS = (
+    ("Cloudflare", "1.1.1.1"),
+    ("Google", "8.8.8.8"),
+    ("Quad9", "9.9.9.9"),
+    ("OpenDNS", "208.67.222.222"),
+)
+
+
+def _dns_query_ms(server: str, domain: str = "www.microsoft.com", timeout: float = 1.0) -> float | None:
+    """Tempo (ms) de uma consulta A via UDP direto ao servidor DNS.
+
+    Pacote DNS mínimo montado à mão (sem dependências externas). Retorna None
+    quando o servidor não responde dentro do tempo limite.
+    """
+    transaction = os.urandom(2)
+    header = transaction + b"\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+    qname = (
+        b"".join(bytes([len(part)]) + part.encode("ascii") for part in domain.split(".") if part)
+        + b"\x00"
+    )
+    packet = header + qname + b"\x00\x01\x00\x01"  # QTYPE A, QCLASS IN
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(timeout)
+        start = time.perf_counter()
+        sock.sendto(packet, (server, 53))
+        data, _address = sock.recvfrom(512)
+        elapsed = (time.perf_counter() - start) * 1000.0
+        if len(data) < 12 or data[:2] != transaction:
+            return None
+        return elapsed
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
+def dns_benchmark(samples: int = 2) -> dict:
+    """Compara a latência de resolução dos DNS públicos mais usados."""
+    samples = max(1, min(int(samples or 2), 3))
+    items: list[dict] = []
+    for name, server in _DNS_TEST_SERVERS:
+        values: list[float] = []
+        for _ in range(samples):
+            value = _dns_query_ms(server)
+            if value is not None:
+                values.append(value)
+        items.append(
+            {
+                "name": name,
+                "server": server,
+                "ms": round(min(values), 1) if values else None,
+            }
+        )
+    reachable = sorted((item for item in items if item["ms"] is not None), key=lambda item: item["ms"])
+    return {"items": items, "fastest": reachable[0] if reachable else None}
 
 
 # ---------------------------------------------------------------------------
@@ -1143,6 +1254,8 @@ SETTINGS_DEFAULTS = {
     "virustotal_api_key": "",
     "power_backup_guid": "",
     "hydra_db_path": "",
+    "mullvad_connect_on_start": False,
+    "performance_mode": False,
 }
 ACCENT_OPTIONS = ("vermelho", "azul", "verde", "roxo")
 REFRESH_OPTIONS = (1, 2, 5)
@@ -1169,7 +1282,7 @@ def _normalize_settings(raw: dict | None) -> dict:
             data["refresh_interval"] = interval
     except (TypeError, ValueError):
         pass
-    for flag in ("confirm_destructive", "show_ping"):
+    for flag in ("confirm_destructive", "show_ping", "mullvad_connect_on_start", "performance_mode"):
         if flag in raw:
             data[flag] = bool(raw[flag])
     if raw.get("density") in DENSITY_OPTIONS:
@@ -1252,7 +1365,7 @@ def desktop_directory() -> str:
 def build_report(log_entries: list[dict] | None = None) -> str:
     """Texto do relatório: sistema, discos, RAM, temporários, lixeira e log."""
     lines: list[str] = [
-        "OpenOptimizer - Relatório de diagnóstico",
+        "Open - Relatório de diagnóstico",
         f"Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}",
         "=" * 60,
         "",
@@ -1325,7 +1438,7 @@ def export_report(log_entries: list[dict] | None = None, directory: str | os.Pat
     """Salva o relatório .txt (padrão: Área de Trabalho) e devolve o caminho."""
     target_dir = Path(directory) if directory else Path(desktop_directory())
     target_dir.mkdir(parents=True, exist_ok=True)
-    name = f"OpenOptimizer-relatorio-{datetime.now().strftime('%Y%m%d-%H%M%S')}.txt"
+    name = f"Open-relatorio-{datetime.now().strftime('%Y%m%d-%H%M%S')}.txt"
     path = target_dir / name
     path.write_text(build_report(log_entries), encoding="utf-8-sig")
     return {"path": str(path), "bytes": path.stat().st_size}
@@ -1441,6 +1554,185 @@ def restore_game_mode() -> dict:
         "message": "Valor anterior do Game Mode restaurado.",
         "status": game_mode_status(),
     }
+
+
+# ---------------------------------------------------------------------------
+# Boost do sistema: efeitos visuais do Windows com backup reversível
+# ---------------------------------------------------------------------------
+# Só estas três chaves são alteradas (todas em HKCU, reversíveis):
+# - VisualFXSetting: 2 = "Ajustar para obter melhor desempenho";
+# - MinAnimate: animações de minimizar/maximizar desligadas;
+# - EnableAeroPeek: espiada da área de trabalho (Aero Peek) desligada.
+BOOST_VISUAL_VALUES = (
+    (
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects",
+        "VisualFXSetting",
+        "dword",
+        2,
+    ),
+    (r"Control Panel\Desktop\WindowMetrics", "MinAnimate", "sz", "0"),
+    (r"Software\Microsoft\Windows\DWM", "EnableAeroPeek", "dword", 0),
+)
+
+
+def boost_backup_path() -> Path:
+    return settings_path().parent / "boost_backup.json"
+
+
+def _load_boost_backup() -> dict | None:
+    try:
+        data = json.loads(boost_backup_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _save_boost_backup(data: dict) -> None:
+    path = boost_backup_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _reg_read(hive, subkey: str, name: str) -> dict:
+    winreg = _winreg()
+    try:
+        with winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ) as key:
+            value, kind = winreg.QueryValueEx(key, name)
+            if not isinstance(value, (int, str)):
+                value = str(value)
+            return {"exists": True, "type": int(kind), "value": value}
+    except OSError:
+        return {"exists": False, "type": None, "value": None}
+
+
+def _reg_write(hive, subkey: str, name: str, kind: int, value) -> None:
+    winreg = _winreg()
+    with winreg.CreateKeyEx(hive, subkey, 0, winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, name, 0, kind, value)
+
+
+def boost_system_status() -> dict:
+    """Estado atual dos ajustes do Boost do sistema (somente leitura)."""
+    winreg = _winreg()
+    visuals = []
+    for subkey, name, _kind, _target in BOOST_VISUAL_VALUES:
+        current = _reg_read(winreg.HKEY_CURRENT_USER, subkey, name)
+        visuals.append({"subkey": subkey, "name": name, **current})
+    power = power_plan()
+    game_mode = game_mode_status()
+    stored = load_settings()
+    return {
+        "visuals": visuals,
+        "power": power,
+        "game_mode": game_mode,
+        "has_backup": _load_boost_backup() is not None,
+        "has_power_backup": bool(stored.get("power_backup_guid")),
+        "has_game_mode_backup": bool(game_mode.get("has_backup")),
+        "admin": is_admin(),
+        "error": None,
+    }
+
+
+def boost_system_apply() -> dict:
+    """Aplica o Boost do sistema com backup reversível.
+
+    Efeitos visuais (HKCU), plano Alto desempenho (guardando o anterior em
+    settings.json) e Game Mode (guardando o valor anterior).
+    """
+    winreg = _winreg()
+    messages: list[str] = []
+    if _load_boost_backup() is None:
+        _save_boost_backup(
+            {
+                "applied_at": datetime.now().isoformat(timespec="seconds"),
+                "values": [
+                    {
+                        "subkey": subkey,
+                        "name": name,
+                        **_reg_read(winreg.HKEY_CURRENT_USER, subkey, name),
+                    }
+                    for subkey, name, _kind, _target in BOOST_VISUAL_VALUES
+                ],
+            }
+        )
+        messages.append("Efeitos visuais: valores atuais salvos em backup.")
+    else:
+        messages.append("Efeitos visuais: backup existente mantido (nada é sobrescrito).")
+    for subkey, name, kind, target in BOOST_VISUAL_VALUES:
+        try:
+            _reg_write(
+                winreg.HKEY_CURRENT_USER,
+                subkey,
+                name,
+                winreg.REG_DWORD if kind == "dword" else winreg.REG_SZ,
+                target,
+            )
+        except OSError as exc:
+            messages.append(f"{name}: falhou ({exc}).")
+    plan = power_plan()
+    if plan.get("guid") and not load_settings().get("power_backup_guid"):
+        save_settings({"power_backup_guid": plan["guid"]})
+    change = set_power_plan("SCHEME_MIN")
+    messages.append(change.get("message") or "Energia: falhou.")
+    mode = game_mode_status()
+    if not mode.get("enabled"):
+        result = set_game_mode(True)
+        messages.append(result.get("message") or "Game Mode atualizado.")
+    else:
+        messages.append("Game Mode já estava ligado.")
+    return {"ok": True, "message": " · ".join(messages), "status": boost_system_status()}
+
+
+def boost_system_restore() -> dict:
+    """Desfaz o Boost do sistema usando os backups salvos."""
+    winreg = _winreg()
+    messages: list[str] = []
+    backup = _load_boost_backup()
+    if backup:
+        for entry in backup.get("values") or []:
+            if not isinstance(entry, dict):
+                continue
+            subkey = str(entry.get("subkey") or "")
+            name = str(entry.get("name") or "")
+            if not subkey or not name:
+                continue
+            try:
+                if entry.get("exists") and entry.get("type") is not None:
+                    _reg_write(
+                        winreg.HKEY_CURRENT_USER,
+                        subkey,
+                        name,
+                        int(entry["type"]),
+                        entry.get("value"),
+                    )
+                else:
+                    with winreg.OpenKey(
+                        winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_SET_VALUE
+                    ) as key:
+                        winreg.DeleteValue(key, name)
+            except OSError:
+                continue
+        try:
+            os.remove(boost_backup_path())
+        except OSError:
+            pass
+        messages.append("Efeitos visuais: valores anteriores restaurados.")
+    else:
+        messages.append("Efeitos visuais: nenhum backup salvo.")
+    guid = load_settings().get("power_backup_guid")
+    if guid:
+        result = _run_hidden(["powercfg", "/setactive", str(guid)], timeout=20)
+        messages.append(
+            f"Energia: plano anterior {'restaurado' if result.returncode == 0 else 'não restaurado'}."
+        )
+        save_settings({"power_backup_guid": ""})
+    else:
+        messages.append("Energia: nenhum backup salvo.")
+    restored = restore_game_mode()
+    messages.append(restored.get("message") or "Game Mode sem backup.")
+    return {"ok": True, "message": " · ".join(messages), "status": boost_system_status()}
 
 
 _PRIORITY_LEVELS = {
@@ -2519,6 +2811,485 @@ def open_new_vpn_connection() -> str:
         creationflags=_CREATE_NO_WINDOW,
     )
     return "Assistente de nova conexão VPN do Windows aberto."
+
+
+# ---------------------------------------------------------------------------
+# Mullvad VPN: controle real pelo CLI oficial
+# ---------------------------------------------------------------------------
+# Ações (conectar/desconectar/mudar país) só acontecem por clique do usuário;
+# o autoteste apenas LÊ o estado. Nenhum dado de conta é lido ou registrado.
+MULLVAD_CLI_CANDIDATES = (
+    r"C:\Program Files\Mullvad VPN\resources\mullvad.exe",
+    r"C:\Program Files (x86)\Mullvad VPN\resources\mullvad.exe",
+)
+MULLVAD_TIMEOUT = 10.0  # consultas e mudanças de relay
+MULLVAD_ACTION_TIMEOUT = 20.0  # conectar/desconectar
+_MULLVAD_COUNTRY_RE = re.compile(r"^[a-z]{2}$")
+# Números de conta do Mullvad têm 16 dígitos: nunca vão para a interface/log.
+_MULLVAD_ACCOUNT_RE = re.compile(r"\b\d{16}\b")
+
+MULLVAD_COUNTRIES = (
+    {"code": "br", "name": "Brasil"},
+    {"code": "us", "name": "EUA"},
+    {"code": "de", "name": "Alemanha"},
+    {"code": "gb", "name": "Reino Unido"},
+    {"code": "ca", "name": "Canadá"},
+    {"code": "jp", "name": "Japão"},
+    {"code": "se", "name": "Suécia"},
+    {"code": "nl", "name": "Países Baixos"},
+    {"code": "fr", "name": "França"},
+    {"code": "ch", "name": "Suíça"},
+)
+
+_MULLVAD_STATE_LABELS = {
+    "connected": "Conectado",
+    "connecting": "Conectando",
+    "disconnecting": "Desconectando",
+    "disconnected": "Desconectado",
+    "blocked": "Bloqueado (lockdown)",
+    "error": "Erro",
+    "unknown": "Desconhecido",
+}
+
+
+def mullvad_cli_path() -> str | None:
+    """Caminho do CLI oficial do Mullvad (None quando não está instalado)."""
+    for candidate in MULLVAD_CLI_CANDIDATES:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _mullvad_redact(text: str) -> str:
+    """Oculta possíveis números de conta do Mullvad em mensagens."""
+    return _MULLVAD_ACCOUNT_RE.sub("••••••••••••••••", str(text or ""))
+
+
+def _mullvad_run(args: list[str], timeout: float = MULLVAD_TIMEOUT) -> subprocess.CompletedProcess:
+    """Executa o CLI do Mullvad escondido, com timeout e erros amigáveis."""
+    exe = mullvad_cli_path()
+    if not exe:
+        raise OSError("O Mullvad VPN não está instalado nesta máquina (mullvad.net).")
+    try:
+        return _run_hidden([exe, *args], timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise OSError(
+            "O Mullvad não respondeu a tempo; verifique se o serviço está rodando."
+        ) from exc
+    except OSError as exc:
+        raise OSError(f"Não foi possível executar o Mullvad: {exc}") from exc
+
+
+def _mullvad_output(result: subprocess.CompletedProcess) -> str:
+    return " ".join(
+        (_decode_output(result.stdout) + " " + _decode_output(result.stderr)).split()
+    )
+
+
+def _mullvad_error(result: subprocess.CompletedProcess) -> str:
+    text = _mullvad_redact(_mullvad_output(result))
+    return text[:200] or f"código {result.returncode}"
+
+
+def _mullvad_status_base() -> dict:
+    return {
+        "state": "unknown",
+        "state_label": _MULLVAD_STATE_LABELS["unknown"],
+        "connected": False,
+        "connecting": False,
+        "relay": None,
+        "location": None,
+        "ip": None,
+        "lockdown": None,
+        "detail": None,
+    }
+
+
+def _mullvad_place(country: str, city: str) -> str | None:
+    parts = [part for part in (str(country or "").strip(), str(city or "").strip()) if part]
+    return ", ".join(parts) or None
+
+
+def _parse_mullvad_status_json(text: str) -> dict | None:
+    """Primeira linha JSON válida de ``mullvad status -j`` (tolerante)."""
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("state"):
+            return data
+    return None
+
+
+def _mullvad_status_from_data(data: dict) -> dict:
+    """Normaliza o JSON do status (mesmo formato em conectado/desconectado)."""
+    info = _mullvad_status_base()
+    state = str(data.get("state") or "").lower() or "unknown"
+    details = data.get("details") if isinstance(data.get("details"), dict) else {}
+    location = details.get("location") if isinstance(details.get("location"), dict) else {}
+    exit_ip = bool(location.get("mullvad_exit_ip"))
+    ipv4 = str(location.get("ipv4") or "").strip() or None
+    info.update(
+        {
+            "state": state,
+            "state_label": _MULLVAD_STATE_LABELS.get(state, state.title()),
+            "connected": state == "connected",
+            "connecting": state == "connecting",
+            "relay": str(location.get("hostname") or "").strip() or None,
+            "location": _mullvad_place(location.get("country"), location.get("city")),
+            # O IP só é mostrado quando é o IP de saída da VPN.
+            "ip": ipv4 if exit_ip else None,
+            "lockdown": details.get("locked_down")
+            if isinstance(details.get("locked_down"), bool)
+            else None,
+        }
+    )
+    if state == "error":
+        cause = details.get("cause") if isinstance(details.get("cause"), dict) else {}
+        info["detail"] = str(cause.get("reason") or "").strip() or None
+    return info
+
+
+def _parse_mullvad_status_text(text: str) -> dict:
+    """Leitura tolerante da saída antiga em texto puro do ``mullvad status``."""
+    info = _mullvad_status_base()
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    first = (lines[0] if lines else "").lower()
+    if first.startswith("connected"):
+        state = "connected"
+    elif first.startswith("connecting"):
+        state = "connecting"
+    elif first.startswith("disconnecting"):
+        state = "disconnecting"
+    elif first.startswith("blocked"):
+        state = "blocked"
+    elif first.startswith("disconnected"):
+        state = "blocked" if "lockdown" in first or "blocked" in first else "disconnected"
+    elif first.startswith("error"):
+        state = "error"
+    else:
+        state = "unknown"
+    joined = " ".join(lines)
+    hostname = re.search(r"\b([a-z]{2}-[a-z]{3}-[a-z]+-\d+)\b", joined, re.IGNORECASE)
+    place = re.search(r"Visible location:\s*([^\.]+)\.", joined, re.IGNORECASE)
+    ipv4 = re.search(r"IPv4:\s*([0-9.]+)", joined)
+    info.update(
+        {
+            "state": state,
+            "state_label": _MULLVAD_STATE_LABELS.get(state, state.title()),
+            "connected": state == "connected",
+            "connecting": state == "connecting",
+            "relay": hostname.group(1).lower() if hostname else None,
+            "location": place.group(1).strip() if place else None,
+            "ip": ipv4.group(1) if ipv4 and state in ("connected", "connecting") else None,
+        }
+    )
+    return info
+
+
+def _parse_mullvad_relay_constraint(text: str) -> str | None:
+    """Código do país configurado em ``mullvad relay get`` (ou "any")."""
+    match = re.search(r"Location:\s*(.+)", str(text or ""), re.IGNORECASE)
+    if not match:
+        return None
+    value = match.group(1).strip().lower()
+    if value.startswith("any"):
+        return "any"
+    country = re.search(r"\bcountry\s+([a-z]{2})\b", value)
+    if country:
+        return country.group(1)
+    if re.fullmatch(r"[a-z]{2}", value):
+        return value
+    return None
+
+
+def mullvad_status() -> dict:
+    """Estado do Mullvad (SOMENTE LEITURA): nunca conecta nem desconecta.
+
+    Usa ``mullvad status -j`` (JSON estável) com queda para o texto puro em
+    versões antigas do CLI. Também lê o país configurado (``relay get``).
+    """
+    base = {
+        "installed": False,
+        "available": False,
+        **(_mullvad_status_base()),
+        "relay_constraint": None,
+        "error": None,
+    }
+    if not mullvad_cli_path():
+        return {**base, "error": "Mullvad VPN não instalado."}
+    try:
+        result = _mullvad_run(["status", "-j"])
+    except OSError as exc:
+        return {**base, "installed": True, "error": str(exc)[:200]}
+    if result.returncode != 0:
+        return {
+            **base,
+            "installed": True,
+            "error": f"O Mullvad retornou um erro: {_mullvad_error(result)}",
+        }
+    data = _parse_mullvad_status_json(_decode_output(result.stdout))
+    info = (
+        _mullvad_status_from_data(data)
+        if data is not None
+        else _parse_mullvad_status_text(_decode_output(result.stdout))
+    )
+    relay_constraint = None
+    try:
+        relay_result = _mullvad_run(["relay", "get"])
+        if relay_result.returncode == 0:
+            relay_constraint = _parse_mullvad_relay_constraint(
+                _decode_output(relay_result.stdout) + _decode_output(relay_result.stderr)
+            )
+    except OSError:
+        pass
+    return {
+        **base,
+        **info,
+        "installed": True,
+        "available": True,
+        "relay_constraint": relay_constraint,
+    }
+
+
+def mullvad_connect() -> dict:
+    """Conecta o Mullvad - chamado apenas por clique do usuário."""
+    try:
+        result = _mullvad_run(["connect"], timeout=MULLVAD_ACTION_TIMEOUT)
+    except OSError as exc:
+        return {"ok": False, "message": f"Não foi possível conectar: {exc}", "status": mullvad_status()}
+    if result.returncode != 0:
+        return {
+            "ok": False,
+            "message": f"Não foi possível conectar: {_mullvad_error(result)}",
+            "status": mullvad_status(),
+        }
+    status = mullvad_status()
+    if status.get("connected"):
+        where = status.get("location") or status.get("relay") or "relay"
+        message = f"Conectado ao Mullvad ({where})."
+    elif status.get("connecting"):
+        message = "Conectando ao Mullvad…"
+    else:
+        message = "O Mullvad recebeu o pedido de conexão."
+    return {"ok": True, "message": message, "status": status}
+
+
+def mullvad_disconnect() -> dict:
+    """Desconecta o Mullvad - chamado apenas por clique do usuário."""
+    try:
+        result = _mullvad_run(["disconnect"], timeout=MULLVAD_ACTION_TIMEOUT)
+    except OSError as exc:
+        return {"ok": False, "message": f"Não foi possível desconectar: {exc}", "status": mullvad_status()}
+    if result.returncode != 0:
+        return {
+            "ok": False,
+            "message": f"Não foi possível desconectar: {_mullvad_error(result)}",
+            "status": mullvad_status(),
+        }
+    return {"ok": True, "message": "Mullvad desconectado.", "status": mullvad_status()}
+
+
+def mullvad_set_location(codigo_pais: str) -> dict:
+    """Define o país do relay (ex.: "br"): ``mullvad relay set location <código>``."""
+    code = str(codigo_pais or "").strip().lower()
+    if not _MULLVAD_COUNTRY_RE.match(code):
+        return {
+            "ok": False,
+            "message": "Código de país inválido: use duas letras minúsculas (ex.: br, us).",
+        }
+    try:
+        result = _mullvad_run(["relay", "set", "location", code])
+    except OSError as exc:
+        return {"ok": False, "message": f"Não foi possível mudar o país: {exc}"}
+    if result.returncode != 0:
+        return {"ok": False, "message": f"Não foi possível mudar o país: {_mullvad_error(result)}"}
+    name = next((item["name"] for item in MULLVAD_COUNTRIES if item["code"] == code), code.upper())
+    return {
+        "ok": True,
+        "message": f"Servidor do Mullvad definido para {name} ({code}).",
+        "country": code,
+    }
+
+
+def mullvad_lockdown(ativo: bool | None = None) -> dict:
+    """Estado do lockdown mode - SOMENTE LEITURA (``mullvad lockdown-mode get``).
+
+    ``ativo`` só serve de conferência: o OpenOptimizer nunca altera o lockdown
+    sem um botão dedicado e confirmação explícita do usuário.
+    """
+    try:
+        result = _mullvad_run(["lockdown-mode", "get"])
+    except OSError as exc:
+        return {"available": False, "enabled": None, "changed": False, "message": str(exc)[:200]}
+    if result.returncode != 0:
+        return {
+            "available": False,
+            "enabled": None,
+            "changed": False,
+            "message": _mullvad_error(result),
+        }
+    text = _mullvad_output(result).lower().rstrip(".")
+    enabled = text.endswith("on") or text.endswith("ativado")
+    if ativo is not None and bool(ativo) != enabled:
+        return {
+            "available": True,
+            "enabled": enabled,
+            "changed": False,
+            "message": "O lockdown mode não é alterado pelo OpenOptimizer (somente leitura).",
+        }
+    return {
+        "available": True,
+        "enabled": enabled,
+        "changed": False,
+        "message": f"Lockdown mode: {'ligado' if enabled else 'desligado'}.",
+    }
+
+
+def open_mullvad() -> str:
+    """Abre o aplicativo do Mullvad (nunca usa o CLI para isso)."""
+    return open_vpn_client("mullvad")
+
+
+# ---------------------------------------------------------------------------
+# Cloudflare WARP ("Open VPN" grátis): controle pelo warp-cli
+# ---------------------------------------------------------------------------
+# Igual ao Mullvad: ações só por clique do usuário; o autoteste só lê.
+WARP_CLI_CANDIDATES = (
+    r"C:\Program Files\Cloudflare\Cloudflare WARP\warp-cli.exe",
+    r"C:\Program Files (x86)\Cloudflare\Cloudflare WARP\warp-cli.exe",
+)
+WARP_TIMEOUT = 10.0
+WARP_ACTION_TIMEOUT = 20.0
+
+_WARP_STATE_LABELS = {
+    "connected": "Conectado",
+    "connecting": "Conectando",
+    "disconnecting": "Desconectando",
+    "disconnected": "Desconectado",
+    "unknown": "Desconhecido",
+}
+
+
+def warp_cli_path() -> str | None:
+    """Caminho do warp-cli.exe (None quando o WARP não está instalado)."""
+    for candidate in WARP_CLI_CANDIDATES:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _warp_run(args: list[str], timeout: float = WARP_TIMEOUT) -> subprocess.CompletedProcess:
+    exe = warp_cli_path()
+    if not exe:
+        raise OSError("O Cloudflare WARP não está instalado nesta máquina (one.one.one.one).")
+    try:
+        return _run_hidden([exe, *args], timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise OSError(
+            "O WARP não respondeu a tempo; verifique se o serviço está rodando."
+        ) from exc
+    except OSError as exc:
+        raise OSError(f"Não foi possível executar o WARP: {exc}") from exc
+
+
+def _warp_error(result: subprocess.CompletedProcess) -> str:
+    text = " ".join(
+        (_decode_output(result.stdout) + " " + _decode_output(result.stderr)).split()
+    )
+    return text[:200] or f"código {result.returncode}"
+
+
+def _parse_warp_status(text: str) -> dict:
+    """Interpreta ``warp-cli status`` ("Status update: ..." + "Reason: ...")."""
+    state_match = re.search(r"Status update:\s*(.+)", str(text or ""), re.IGNORECASE)
+    reason_match = re.search(r"Reason:\s*(.+)", str(text or ""), re.IGNORECASE)
+    raw = state_match.group(1).strip() if state_match else ""
+    lowered = raw.lower()
+    if lowered.startswith("connected"):
+        state = "connected"
+    elif lowered.startswith("connecting"):
+        state = "connecting"
+    elif lowered.startswith("disconnected"):
+        state = "disconnected"
+    elif lowered.startswith("disconnecting"):
+        state = "disconnecting"
+    else:
+        state = "unknown"
+    return {
+        "state": state,
+        "state_label": _WARP_STATE_LABELS.get(state, raw or "Desconhecido"),
+        "raw_state": raw or None,
+        "connected": state == "connected",
+        "connecting": state == "connecting",
+        "reason": reason_match.group(1).strip() if reason_match else None,
+    }
+
+
+def warp_status() -> dict:
+    """Estado do Cloudflare WARP (SOMENTE LEITURA): nunca conecta sozinho."""
+    base = {
+        "installed": False,
+        "available": False,
+        "state": "unknown",
+        "state_label": "Desconhecido",
+        "raw_state": None,
+        "connected": False,
+        "connecting": False,
+        "reason": None,
+        "error": None,
+    }
+    if not warp_cli_path():
+        return {**base, "error": "Cloudflare WARP não instalado."}
+    try:
+        result = _warp_run(["status"])
+    except OSError as exc:
+        return {**base, "installed": True, "error": str(exc)[:200]}
+    text = _decode_output(result.stdout) + " " + _decode_output(result.stderr)
+    if result.returncode != 0:
+        return {**base, "installed": True, "error": f"O WARP retornou um erro: {_warp_error(result)}"}
+    return {**base, "installed": True, "available": True, **_parse_warp_status(text)}
+
+
+def warp_connect() -> dict:
+    """Conecta o WARP - chamado apenas por clique do usuário."""
+    try:
+        result = _warp_run(["connect"], timeout=WARP_ACTION_TIMEOUT)
+    except OSError as exc:
+        return {"ok": False, "message": f"Não foi possível conectar: {exc}", "status": warp_status()}
+    if result.returncode != 0:
+        return {
+            "ok": False,
+            "message": f"Não foi possível conectar: {_warp_error(result)}",
+            "status": warp_status(),
+        }
+    status = warp_status()
+    if status.get("connected"):
+        message = "Conectado ao Cloudflare WARP."
+    elif status.get("connecting"):
+        message = "Conectando ao Cloudflare WARP…"
+    else:
+        message = "O WARP recebeu o pedido de conexão."
+    return {"ok": True, "message": message, "status": status}
+
+
+def warp_disconnect() -> dict:
+    """Desconecta o WARP - chamado apenas por clique do usuário."""
+    try:
+        result = _warp_run(["disconnect"], timeout=WARP_ACTION_TIMEOUT)
+    except OSError as exc:
+        return {"ok": False, "message": f"Não foi possível desconectar: {exc}", "status": warp_status()}
+    if result.returncode != 0:
+        return {
+            "ok": False,
+            "message": f"Não foi possível desconectar: {_warp_error(result)}",
+            "status": warp_status(),
+        }
+    return {"ok": True, "message": "Cloudflare WARP desconectado.", "status": warp_status()}
 
 
 # ---------------------------------------------------------------------------

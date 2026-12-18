@@ -30,9 +30,9 @@ import psutil
 
 import backend
 
-APP_NAME = "OpenOptimizer"
+APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.2.2"
+APP_VERSION = "2.4.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -1108,6 +1108,168 @@ class API:
         except Exception as exc:
             return {"ok": False, "message": str(exc)}
 
+    # -- Mullvad (ações só por clique; o autoteste nunca chama estas ações) --
+    def vpn_mullvad_status(self) -> dict:
+        """Estado do Mullvad (somente leitura; nunca conecta)."""
+        try:
+            return backend.mullvad_status()
+        except Exception as exc:
+            return {
+                "installed": False,
+                "available": False,
+                "connected": False,
+                "connecting": False,
+                "state": "unknown",
+                "state_label": "Erro",
+                "relay": None,
+                "location": None,
+                "ip": None,
+                "lockdown": None,
+                "relay_constraint": None,
+                "error": str(exc)[:200],
+            }
+
+    def vpn_mullvad_connect(self) -> dict:
+        if not self._begin_action("mullvad"):
+            return {"ok": False, "message": "Aguarde: já existe uma operação do Mullvad em andamento."}
+        try:
+            result = backend.mullvad_connect()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha no Mullvad: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("mullvad")
+
+    def vpn_mullvad_disconnect(self) -> dict:
+        if not self._begin_action("mullvad"):
+            return {"ok": False, "message": "Aguarde: já existe uma operação do Mullvad em andamento."}
+        try:
+            result = backend.mullvad_disconnect()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha no Mullvad: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("mullvad")
+
+    def vpn_mullvad_location(self, pais) -> dict:
+        if not self._begin_action("mullvad"):
+            return {"ok": False, "message": "Aguarde: já existe uma operação do Mullvad em andamento."}
+        try:
+            result = backend.mullvad_set_location(pais)
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha no Mullvad: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("mullvad")
+
+    # -- Cloudflare WARP ("Open VPN" grátis) --------------------------------
+    def vpn_warp_status(self) -> dict:
+        """Estado do WARP (somente leitura; nunca conecta)."""
+        try:
+            return backend.warp_status()
+        except Exception as exc:
+            return {
+                "installed": False,
+                "available": False,
+                "connected": False,
+                "connecting": False,
+                "state": "unknown",
+                "state_label": "Erro",
+                "reason": None,
+                "error": str(exc)[:200],
+            }
+
+    def vpn_warp_connect(self) -> dict:
+        if not self._begin_action("warp"):
+            return {"ok": False, "message": "Aguarde: já existe uma operação do WARP em andamento."}
+        try:
+            result = backend.warp_connect()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha no WARP: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("warp")
+
+    def vpn_warp_disconnect(self) -> dict:
+        if not self._begin_action("warp"):
+            return {"ok": False, "message": "Aguarde: já existe uma operação do WARP em andamento."}
+        try:
+            result = backend.warp_disconnect()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha no WARP: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("warp")
+
+    # -- Boost -------------------------------------------------------------
+    def boost_system_status(self) -> dict:
+        try:
+            return backend.boost_system_status()
+        except Exception as exc:
+            return {"error": str(exc)[:200], "has_backup": False}
+
+    def boost_system_apply(self) -> dict:
+        if not self._begin_action("boost"):
+            return {"ok": False, "message": "Aguarde: já existe um Boost em andamento."}
+        try:
+            result = backend.boost_system_apply()
+            self._cache.invalidate("power")
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha ao aplicar o Boost: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("boost")
+
+    def boost_system_restore(self) -> dict:
+        if not self._begin_action("boost"):
+            return {"ok": False, "message": "Aguarde: já existe um Boost em andamento."}
+        try:
+            result = backend.boost_system_restore()
+            self._cache.invalidate("power")
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Falha ao restaurar o Boost: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("boost")
+
+    def boost_latency(self) -> dict:
+        """Ping multi-alvo + comparação de DNS (medição real, sem alterar nada)."""
+        if not self._begin_action("boost_latency"):
+            return {"ok": False, "message": "Aguarde: a medição anterior ainda está em andamento."}
+        try:
+            ping = backend.ping_stats(samples=3)
+            dns = backend.dns_benchmark(samples=2)
+            try:
+                current_dns = backend.dns_servers()
+            except Exception:
+                current_dns = []
+            return {"ok": True, "ping": ping, "dns": dns, "current_dns": current_dns}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)[:200]}
+        finally:
+            self._end_action("boost_latency")
+
     # -- Melhoria ------------------------------------------------------------
     def improvement_info(self, force: bool = False) -> dict:
         if force:
@@ -1638,6 +1800,44 @@ def run_selftest() -> int:
         failures += 1
         print(f"  ERRO: {exc}")
 
+    print("\nBoost (somente leitura - nada é alterado no teste):")
+    try:
+        status = backend.boost_system_status()
+        visuals = ", ".join(
+            f"{item['name']}={'padrão' if not item['exists'] else item['value']}"
+            for item in status["visuals"]
+        )
+        print(f"  efeitos visuais: {visuals}")
+        print(
+            f"  energia: {status['power']['name']} | "
+            f"Game Mode: {'ligado' if status['game_mode']['enabled'] else 'desligado'}"
+        )
+        print(
+            "  backups: "
+            f"visuais {'sim' if status['has_backup'] else 'não'} | "
+            f"energia {'sim' if status['has_power_backup'] else 'não'} | "
+            f"Game Mode {'sim' if status['has_game_mode_backup'] else 'não'}"
+        )
+        try:
+            ping = backend.ping_stats(samples=2)
+            print(
+                f"  ping multi-alvo: média {ping['avg_ms']} ms | mín {ping['min_ms']} | "
+                f"máx {ping['max_ms']} | jitter {ping['jitter_ms']}"
+            )
+        except OSError as exc:
+            print(f"  AVISO: ping multi-alvo indisponível ({exc})")
+        dns = backend.dns_benchmark()
+        fastest = dns.get("fastest")
+        print(
+            "  DNS mais rápido agora: "
+            + (f"{fastest['name']} ({fastest['ms']} ms)" if fastest else "indisponível nesta rede")
+        )
+        for item in dns["items"]:
+            print(f"    {item['name']:<12} {item['server']:<16} {item['ms'] if item['ms'] is not None else 'sem resposta'} ms")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
     print("\nVPN do Windows:")
     try:
         profiles = backend.vpn_profiles()
@@ -1656,6 +1856,53 @@ def run_selftest() -> int:
             print("  ERRO: conexão inexistente foi aceita!")
         else:
             print(f"  conexão inexistente recusada: {refused['message'][:80]}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nMullvad VPN (somente leitura - nada é conectado no teste):")
+    try:
+        cli = backend.mullvad_cli_path()
+        print(f"  CLI: {cli or 'não encontrado'}")
+        status = backend.mullvad_status()
+        if not status.get("installed"):
+            print("  Mullvad não instalado (a página VPN mostra o link mullvad.net).")
+        elif status.get("available"):
+            print(
+                f"  estado: {status.get('state_label')} ({status.get('state')}) | "
+                f"local: {status.get('location') or '–'} | IP: {status.get('ip') or '–'}"
+            )
+            print(
+                f"  relay: {status.get('relay') or '–'} | "
+                f"país configurado: {status.get('relay_constraint') or '–'}"
+            )
+            lockdown = backend.mullvad_lockdown()
+            print(f"  lockdown (leitura): {lockdown.get('message')}")
+            refused = backend.mullvad_set_location("1!; rm")
+            if refused.get("ok"):
+                failures += 1
+                print("  ERRO: código de país inválido foi aceito!")
+            else:
+                print(f"  código inválido recusado: {refused['message'][:70]}")
+        else:
+            print(f"  AVISO: status indisponível ({status.get('error')}) - o serviço está rodando?")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nCloudflare WARP / Open VPN (somente leitura - nada é conectado no teste):")
+    try:
+        cli = backend.warp_cli_path()
+        print(f"  CLI: {cli or 'não encontrado'}")
+        status = backend.warp_status()
+        if not status.get("installed"):
+            print("  WARP não instalado (a página VPN mostra o link one.one.one.one).")
+        elif status.get("available"):
+            print(
+                f"  estado: {status.get('state_label')} | motivo: {status.get('reason') or '–'}"
+            )
+        else:
+            print(f"  AVISO: status indisponível ({status.get('error')}) - o serviço está rodando?")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")
@@ -1865,6 +2112,24 @@ def run_selftest() -> int:
 # ---------------------------------------------------------------------------
 # Entrada
 # ---------------------------------------------------------------------------
+def _maybe_autoconnect_mullvad(api: "API") -> None:
+    """Conecta o Mullvad ao abrir o app SÓ se o usuário ativou o switch.
+
+    Roda apenas no modo gráfico (o --selftest nunca chega aqui) e nunca
+    conecta se o Mullvad não estiver instalado ou já estiver conectado.
+    """
+    try:
+        if not backend.load_settings().get("mullvad_connect_on_start"):
+            return
+        status = backend.mullvad_status()
+        if not status.get("installed") or status.get("connected") or status.get("connecting"):
+            return
+        result = backend.mullvad_connect()
+        api._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+    except Exception:
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     multiprocessing.freeze_support()  # necessário para o benchmark/stress no EXE
     args = list(sys.argv[1:] if argv is None else argv)
@@ -1896,6 +2161,7 @@ def main(argv: list[str] | None = None) -> int:
         background_color="#0b0e14",
     )
     _WINDOW_REF["window"] = window
+    threading.Thread(target=_maybe_autoconnect_mullvad, args=(api,), daemon=True).start()
     try:
         webview.start(debug="--debug" in args)
     except Exception as exc:

@@ -1,10 +1,10 @@
-# OpenOptimizer
+# Open
 
 <p align="center">
-  <img src="assets/banner.jpg" alt="OpenOptimizer" width="640">
+  <img src="assets/banner.jpg" alt="Open" width="640">
 </p>
 
-**OpenOptimizer** (também conhecido como *Otimizador do Notebook*) é um aplicativo
+**Open** (também conhecido como *Otimizador do Notebook*) é um aplicativo
 desktop gratuito para Windows 10/11 que reúne limpeza, diagnóstico e ajustes
 seguros do sistema em uma interface de vidro (glassmorphism) avermelhada.
 Backend em **Python** (psutil + ctypes + PowerShell) e front-end em
@@ -16,7 +16,7 @@ Interface em português do Brasil, sem serviços externos: tudo roda localmente.
 
 | Versão | Onde | O que é |
 | --- | --- | --- |
-| 💻 **PC** (Windows 10/11) | [Releases](https://github.com/davsteam14re-code/openoptimizer/releases/latest) → `OpenOptimizer.exe` | App completo: limpeza, RAM, processos, segurança, VPN, jogos do Hydra, benchmark |
+| 💻 **PC** (Windows 10/11) | [Releases](https://github.com/davsteam14re-code/openoptimizer/releases/latest) → `Open.exe` | App completo: limpeza, RAM, processos, segurança, VPN, jogos do Hydra, benchmark |
 | 📱 **Mobile** (Android/iPhone) | [davsteam14re-code.github.io/openoptimizer](https://davsteam14re-code.github.io/openoptimizer/) | PWA instalável: internet (velocidade, latência, DNS), WebGL, limpeza do app, pontuação mobile |
 
 No celular: abra o link no navegador e use "Instalar app" (Android) ou "Adicionar à Tela de Início" (iPhone). Funciona offline depois do primeiro carregamento.
@@ -53,6 +53,11 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
 - **Desempenho** – resolução e taxa de atualização do monitor, plano de
   energia, Game Mode (registro HKCU com backup e restauração do valor
   anterior) e prioridade alta para processos com janela visível.
+- **Boost** – modo desempenho da interface (desliga vidro/animações) com
+  medição de FPS por `requestAnimationFrame` antes/depois e ganho em %;
+  ping multi-alvo (média/mín/máx/jitter) com comparação de DNS públicos; e
+  Boost do sistema reversível (efeitos visuais em HKCU com backup, Alto
+  desempenho e Game Mode) com "Boost agora" e "Restaurar padrão".
 - **Rede** – adaptadores ativos (nome, IPv4, MAC, velocidade), DNS atual,
   latência TCP e limpeza de cache DNS.
 
@@ -70,12 +75,14 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
 - **Segurança** – status do Windows Defender (`Get-MpComputerStatus`),
   detecção do Malwarebytes (registro/SecurityCenter2/processo), verificação
   rápida/completa e atualização de definições do Defender, ameaças recentes
-  (`Get-MpThreatDetection`) e itens suspeitos. O OpenOptimizer **não é um
+  (`Get-MpThreatDetection`) e itens suspeitos. O Open **não é um
   antivírus**: usa o que já existe na máquina.
 - **VPN** – lista os perfis VPN do Windows (`rasphone.pbk`), conecta/desconecta
-  via `rasdial` usando as credenciais salvas do sistema, detecta clientes
-  (WireGuard, OpenVPN, Mullvad, Proton VPN) e abre o assistente de nova
-  conexão. **Nenhuma senha é armazenada.**
+  via `rasdial` usando as credenciais salvas do sistema, controla de verdade o
+  **Mullvad** (status, conectar/desconectar, país do relay, lockdown só
+  leitura) e o **Cloudflare WARP**/"Open VPN (grátis)" pelo CLI oficial,
+  detecta clientes (WireGuard, OpenVPN, Mullvad, Proton VPN) e abre o
+  assistente de nova conexão. **Nenhuma senha ou dado de conta é armazenado.**
 - **Jogos** – lê a biblioteca do Hydra Launcher (LevelDB em
   `%APPDATA%\hydralauncher-native\hydra-db`, cópia temporária, somente
   leitura), mostra capas locais quando existem, inicia jogos com prioridade
@@ -129,7 +136,7 @@ otimizador-pc/
 ├── legacy/
 │   └── app_tk.py        # aplicativo antigo em tkinter (preservado)
 ├── assets/              # banner, ícones
-├── build_exe.ps1        # gera dist\OpenOptimizer.exe
+├── build_exe.ps1        # gera dist\Open.exe
 ├── OpenOptimizer.spec   # spec do PyInstaller
 ├── requirements.txt
 └── README.md
@@ -170,8 +177,8 @@ seção falha.
 .\build_exe.ps1
 ```
 
-O script usa PyInstaller (`--onefile --windowed --name OpenOptimizer
---add-data "web;web"`) e gera `dist\OpenOptimizer.exe`, um executável único que
+O script usa PyInstaller (`--onefile --windowed --name Open
+--add-data "web;web"`) e gera `dist\Open.exe`, um executável único que
 dispensa o Python instalado. A interface web é embarcada no próprio EXE.
 
 ## Segurança

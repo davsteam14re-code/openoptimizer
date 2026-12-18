@@ -1273,6 +1273,52 @@ svg {
 
 .vpn-buttons { display: inline-flex; gap: 6px; }
 
+/* Mullvad VPN (controle real pelo CLI) */
+.mullvad-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.mullvad-controls { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.mullvad-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+
+.btn-lg { padding: 12px 18px; font-size: 13.5px; }
+
+#mullvad-status::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+
+.vpn-status.warn { color: var(--amber); background: rgba(234, 179, 8, 0.12); border: 1px solid rgba(234, 179, 8, 0.28); }
+
+#mullvad-missing a { color: var(--accent-hover); }
+
+/* Modo desempenho do app (Boost): sem blur e sem animações */
+body.performance-mode *,
+body.performance-mode *::before,
+body.performance-mode *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+body.performance-mode * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@media (max-width: 980px) {
+  .mullvad-layout { grid-template-columns: 1fr; }
+}
+
 /* --------------------------------------------------------------- skeleton */
 .skeleton {
   display: block;

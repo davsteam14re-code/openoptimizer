@@ -37,6 +37,8 @@ const settings = {
   glass: 'leve',
   virustotal_api_key: '',
   virustotal_configured: false,
+  mullvad_connect_on_start: false,
+  performance_mode: false,
 };
 
 const state = {
@@ -77,6 +79,7 @@ const PAGE_META = {
   memoria: ['Memória', 'RAM, swap/pagefile e otimização por processo'],
   processos: ['Processos', 'Lista completa com detalhes e encerramento seguro'],
   desempenho: ['Desempenho', 'Game Mode, energia, vídeo e prioridade'],
+  boost: ['Boost', 'Modo desempenho, latência e ajustes reversíveis'],
   rede: ['Rede', 'Adaptadores, DNS e latência'],
   disco: ['Disco', 'Unidades conectadas a esta máquina'],
   apps: ['Apps', 'Programas instalados (somente leitura)'],
@@ -85,7 +88,7 @@ const PAGE_META = {
   atualizacoes: ['Atualizações', 'Pacotes recentes e reinício pendente'],
   inicializacao: ['Inicialização', 'Entradas Run de HKCU e HKLM (somente leitura)'],
   seguranca: ['Segurança', 'Defender, Malwarebytes, ameaças e suspeitos'],
-  vpn: ['VPN', 'Gerencia as conexões VPN do Windows'],
+  vpn: ['VPN', 'Conexões VPN do Windows e controle do Mullvad'],
   jogos: ['Jogos', 'Biblioteca do Hydra Launcher (somente leitura) e Turbo'],
   melhoria: ['Melhoria', 'Análise do hardware e recomendações de upgrade'],
   benchmark: ['Benchmark', 'Informações, benchmark e stress de CPU/GPU'],
@@ -96,6 +99,7 @@ const PAGE_META = {
 
 const PAGE_LOADERS = {
   desempenho: loadPerformance,
+  boost: loadBoost,
   rede: loadNetwork,
   apps: loadApps,
   sistema: loadSystem,
@@ -132,6 +136,15 @@ const ACTION_LABELS = {
   vpn_connect: 'Conectando…',
   vpn_disconnect: 'Desconectando…',
   open_vpn_client: 'Abrindo…',
+  vpn_mullvad_connect: 'Conectando…',
+  vpn_mullvad_disconnect: 'Desconectando…',
+  vpn_mullvad_location: 'Aplicando…',
+  vpn_warp_connect: 'Conectando…',
+  vpn_warp_disconnect: 'Desconectando…',
+  boost_measure: 'Medindo…',
+  boost_latency: 'Medindo…',
+  boost_apply: 'Aplicando…',
+  boost_restore: 'Restaurando…',
   toggle_game_mode: 'Aplicando…',
   restore_game_mode: 'Restaurando…',
   set_priority: 'Aplicando…',
@@ -209,6 +222,10 @@ const CONFIRMS = {
     'Iniciar o stress de GPU?\n\nO teste usa a GPU real até você parar (máx. 5 minutos). O computador pode esquentar.',
   vt_upload: (name) =>
     `Enviar "${name}" ao VirusTotal?\n\nATENÇÃO: o arquivo enviado passa a ser compartilhado com os parceiros do VirusTotal. Nunca envie arquivos com dados pessoais.`,
+  boost_apply: () =>
+    'Aplicar o Boost do sistema agora?\n\nEfeitos visuais do Windows ajustados para desempenho (com backup), plano Alto desempenho e Game Mode ligado. Tudo pode ser desfeito em "Restaurar padrão".',
+  boost_restore: () =>
+    'Restaurar os valores anteriores do sistema?\n\nUsa os backups salvos de efeitos visuais, energia e Game Mode.',
 };
 
 /* ---------------------------------------------------------------- helpers */
@@ -1240,6 +1257,30 @@ async function runAction(name, button) {
       return invoke(name, [button?.dataset.name || ''], { reload: loadVpn });
     case 'open_vpn_client':
       return invoke(name, [button?.dataset.key || '']);
+    case 'vpn_mullvad_connect':
+      setTimeout(() => loadVpn(), 5000); // a conexão completa em segundo plano
+      return invoke(name, [], { reload: loadVpn });
+    case 'vpn_mullvad_disconnect':
+      return invoke(name, [], { reload: loadVpn });
+    case 'vpn_mullvad_location': {
+      const country = document.getElementById('mullvad-country');
+      return invoke(name, [country?.value || ''], { reload: loadVpn });
+    }
+    case 'vpn_warp_connect':
+      setTimeout(() => loadVpn(), 4000); // a conexão completa em segundo plano
+      return invoke(name, [], { reload: loadVpn });
+    case 'vpn_warp_disconnect':
+      return invoke(name, [], { reload: loadVpn });
+    case 'boost_measure':
+      return measureAndApplyBoost();
+    case 'boost_latency':
+      return measureLatency();
+    case 'boost_apply':
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS.boost_apply())) return;
+      return invoke(name, [], { reload: loadBoost });
+    case 'boost_restore':
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS.boost_restore())) return;
+      return invoke(name, [], { reload: loadBoost });
     case 'heuristic_scan':
       return loadHeuristic();
     case 'quarantine_startup': {
@@ -1335,6 +1376,11 @@ function applySettings() {
   if (confirmToggle) confirmToggle.checked = Boolean(settings.confirm_destructive);
   const pingToggle = document.getElementById('setting-ping');
   if (pingToggle) pingToggle.checked = Boolean(settings.show_ping);
+  const mullvadToggle = document.getElementById('setting-mullvad-autoconnect');
+  if (mullvadToggle) mullvadToggle.checked = Boolean(settings.mullvad_connect_on_start);
+  document.body.classList.toggle('performance-mode', Boolean(settings.performance_mode));
+  const performanceToggle = document.getElementById('setting-performance-mode');
+  if (performanceToggle) performanceToggle.checked = Boolean(settings.performance_mode);
   updateVtKeyState();
   restartPolling();
   requestAnimationFrame(redrawCanvases);
@@ -1387,6 +1433,12 @@ function setupSettings() {
     } else if (target.id === 'setting-ping') {
       settings.show_ping = Boolean(target.checked);
       patch = { show_ping: settings.show_ping };
+    } else if (target.id === 'setting-mullvad-autoconnect') {
+      settings.mullvad_connect_on_start = Boolean(target.checked);
+      patch = { mullvad_connect_on_start: settings.mullvad_connect_on_start };
+    } else if (target.id === 'setting-performance-mode') {
+      settings.performance_mode = Boolean(target.checked);
+      patch = { performance_mode: settings.performance_mode };
     } else if (target.id === 'setting-density') {
       settings.density = target.value;
       patch = { density: settings.density };
@@ -2095,10 +2147,60 @@ function vpnClientRow(client) {
   </div>`;
 }
 
+function renderMullvad(info) {
+  if (!info || typeof info !== 'object') {
+    setText('mullvad-note', 'Controle do Mullvad indisponível neste backend.');
+    return;
+  }
+  const connected = Boolean(info.connected);
+  const connecting = Boolean(info.connecting);
+  const badge = document.getElementById('mullvad-status');
+  if (badge) {
+    badge.className = `vpn-status ${connected ? 'on' : connecting ? 'warn' : 'off'}`;
+    badge.textContent = info.state_label || 'desconhecido';
+  }
+  setText('mullvad-location', info.location || '–');
+  setText('mullvad-ip', connected ? info.ip || '–' : '– (desconectado)');
+  setText('mullvad-relay', info.relay || '–');
+  setText('mullvad-lockdown', info.lockdown === true ? 'ligado' : info.lockdown === false ? 'desligado' : '–');
+  setText('mullvad-note', info.installed === false ? '' : info.error ? `Mullvad: ${info.error}` : '');
+  const missing = document.getElementById('mullvad-missing');
+  if (missing) missing.hidden = info.installed !== false;
+  const open = document.getElementById('mullvad-open');
+  if (open) open.hidden = info.installed === false;
+  const country = document.getElementById('mullvad-country');
+  if (country && info.relay_constraint && info.relay_constraint !== 'any') {
+    const option = Array.from(country.options).find((item) => item.value === info.relay_constraint);
+    if (option) country.value = info.relay_constraint;
+  }
+}
+
+function renderWarp(info) {
+  const data = info || {};
+  const connected = Boolean(data.connected);
+  const connecting = Boolean(data.connecting);
+  const badge = document.getElementById('warp-status');
+  if (badge) {
+    badge.className = `vpn-status ${connected ? 'on' : connecting ? 'warn' : 'off'}`;
+    badge.textContent = data.state_label || 'desconhecido';
+  }
+  setText('warp-state', data.state_label || (data.installed === false ? 'não instalado' : '–'));
+  setText('warp-reason', data.reason || '–');
+  setText('warp-note', data.installed === false ? '' : data.error ? `WARP: ${data.error}` : '');
+  const missing = document.getElementById('warp-missing');
+  if (missing) missing.hidden = data.installed !== false;
+}
+
 async function loadVpn() {
   if (!state.api) return;
   setList('vpn-profiles', skeletonLines(3));
   setList('vpn-clients', skeletonLines(3));
+  const mullvadPromise = typeof state.api.vpn_mullvad_status === 'function'
+    ? state.api.vpn_mullvad_status().catch((error) => ({ error: String(error) }))
+    : Promise.resolve(null);
+  const warpPromise = typeof state.api.vpn_warp_status === 'function'
+    ? state.api.vpn_warp_status().catch((error) => ({ error: String(error) }))
+    : Promise.resolve(null);
   try {
     const info = await state.api.vpn_info();
     const profiles = info.profiles || [];
@@ -2125,6 +2227,173 @@ async function loadVpn() {
     setList('vpn-profiles', emptyBox(`Falha: ${error}`));
     setList('vpn-clients', emptyBox(`Falha: ${error}`));
   }
+  try {
+    renderMullvad(await mullvadPromise);
+    renderWarp(await warpPromise);
+  } catch (error) {
+    renderMullvad({ error: String(error) });
+  }
+}
+
+/* ---------------------------------------------------------------- boost */
+function measureFps(duration = 1200) {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    let frames = 0;
+    function tick(now) {
+      frames += 1;
+      if (now - start < duration) {
+        requestAnimationFrame(tick);
+      } else {
+        const elapsed = now - start;
+        resolve({ fps: elapsed > 0 ? (frames / elapsed) * 1000 : 0, frames, elapsed });
+      }
+    }
+    requestAnimationFrame(tick);
+  });
+}
+
+function fmtFps(value) {
+  return `${Number(value || 0).toFixed(1).replace('.', ',')} FPS`;
+}
+
+async function measureAndApplyBoost() {
+  if (state.actions.has('boost_measure')) return;
+  state.actions.add('boost_measure');
+  setActionButtons('boost_measure', true, ACTION_LABELS.boost_measure);
+  try {
+    // Mede com o modo desligado e depois ligado, nas mesmas condições.
+    settings.performance_mode = false;
+    applySettings();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const before = await measureFps(1200);
+    settings.performance_mode = true;
+    applySettings();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const after = await measureFps(1200);
+    const gain = before.fps > 0 ? ((after.fps - before.fps) / before.fps) * 100 : 0;
+    setText('boost-fps-before', fmtFps(before.fps));
+    setText('boost-fps-after', fmtFps(after.fps));
+    setText('boost-fps-gain', `${gain >= 0 ? '+' : ''}${gain.toFixed(1).replace('.', ',')}%`);
+    await persistSettings({ performance_mode: true });
+    toast(
+      `Modo desempenho ativado: ${gain >= 0 ? '+' : ''}${gain.toFixed(1).replace('.', ',')}% de FPS na medição.`,
+      gain >= 0 ? 'success' : 'info',
+    );
+  } finally {
+    state.actions.delete('boost_measure');
+    setActionButtons('boost_measure', false);
+  }
+}
+
+async function measureLatency() {
+  if (!state.api || state.actions.has('boost_latency')) return;
+  state.actions.add('boost_latency');
+  setActionButtons('boost_latency', true, ACTION_LABELS.boost_latency);
+  setList('boost-ping-targets', skeletonLines(2));
+  setList('boost-dns', skeletonLines(2));
+  try {
+    const result = await state.api.boost_latency();
+    if (!result?.ok) {
+      const message = result?.message || 'Não foi possível medir a latência.';
+      toast(message, 'error');
+      setList('boost-ping-targets', emptyBox(message));
+      setList('boost-dns', '');
+      return;
+    }
+    const ping = result.ping || {};
+    setText('boost-ping-avg', `${ping.avg_ms ?? '–'} ms`);
+    setText('boost-ping-range', `${ping.min_ms ?? '–'} / ${ping.max_ms ?? '–'} ms`);
+    setText('boost-ping-jitter', `${ping.jitter_ms ?? '–'} ms`);
+    const targets = ping.targets || [];
+    setList(
+      'boost-ping-targets',
+      targets.length
+        ? targets
+            .map(
+              (item) => `<div class="disk">
+        <div class="disk-head"><span class="disk-name">${esc(item.name)}</span><span class="disk-pct">${item.avg_ms} ms</span></div>
+        <div class="disk-meta"><span>${esc(item.host)}</span><span>mín ${item.min_ms} · máx ${item.max_ms} ms</span></div>
+      </div>`,
+            )
+            .join('')
+        : emptyBox('Nenhum alvo respondeu.'),
+    );
+    const dns = result.dns || {};
+    const dnsItems = dns.items || [];
+    setList(
+      'boost-dns',
+      dnsItems.length
+        ? dnsItems
+            .map(
+              (item) => `<div class="disk">
+        <div class="disk-head"><span class="disk-name">${esc(item.name)}</span><span class="disk-pct">${item.ms !== null && item.ms !== undefined ? `${item.ms} ms` : 'sem resposta'}</span></div>
+        <div class="disk-meta"><span>${esc(item.server)}</span><span>${dns.fastest && dns.fastest.server === item.server ? 'mais rápido agora' : 'DNS público'}</span></div>
+      </div>`,
+            )
+            .join('')
+        : emptyBox('DNS não respondeu.'),
+    );
+    const current = (result.current_dns || []).map((item) => `${item.adapter}: ${item.servers}`).join(' · ');
+    setText(
+      'boost-dns-note',
+      `DNS atual: ${current || 'não informado'}.${dns.fastest ? ` Mais rápido na medição: ${dns.fastest.name} (${dns.fastest.ms} ms).` : ''}`,
+    );
+  } catch (error) {
+    toast(`Falha na medição: ${error}`, 'error');
+  } finally {
+    state.actions.delete('boost_latency');
+    setActionButtons('boost_latency', false);
+  }
+}
+
+async function loadBoost() {
+  if (!state.api) return;
+  setList('boost-system', skeletonLines(4));
+  try {
+    const status = await state.api.boost_system_status();
+    renderBoostSystem(status);
+  } catch (error) {
+    setList('boost-system', emptyBox(`Falha: ${error}`));
+  }
+}
+
+function renderBoostSystem(status) {
+  const data = status || {};
+  if (data.error && !data.visuals) {
+    setList('boost-system', emptyBox(`Falha: ${data.error}`));
+    return;
+  }
+  const visuals = data.visuals || [];
+  const describe = (name) => {
+    const item = visuals.find((entry) => entry.name === name);
+    if (!item) return '–';
+    return item.exists ? `${name} = ${item.value}` : `${name}: padrão`;
+  };
+  const power = data.power || {};
+  const gameMode = data.game_mode || {};
+  const backups = [
+    data.has_backup ? 'efeitos visuais' : null,
+    data.has_power_backup ? 'energia' : null,
+    data.has_game_mode_backup ? 'Game Mode' : null,
+  ].filter(Boolean);
+  const rows = [
+    ['Efeitos visuais', describe('VisualFXSetting')],
+    ['Animações de janela', describe('MinAnimate')],
+    ['Aero Peek', describe('EnableAeroPeek')],
+    ['Plano de energia', power.name || '–'],
+    ['Game Mode', gameMode.enabled === null || gameMode.enabled === undefined ? '–' : gameMode.enabled ? 'Ligado' : 'Desligado'],
+    ['Backups disponíveis', backups.join(', ') || 'nenhum'],
+  ];
+  setList(
+    'boost-system',
+    rows
+      .map(([label, value]) => `<div class="info"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`)
+      .join(''),
+  );
+  setText('boost-backup-chip', backups.length ? `backup: ${backups.join(' + ')}` : 'sem backup');
+  const restore = document.querySelector('[data-action="boost_restore"]');
+  if (restore) restore.disabled = backups.length === 0;
 }
 
 function renderProcessDetails(details) {

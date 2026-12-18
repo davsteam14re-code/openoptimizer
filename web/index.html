@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OpenOptimizer</title>
+  <title>Open</title>
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -93,7 +93,7 @@
       <div class="brand">
         <div class="brand-logo">O</div>
         <div class="brand-text">
-          <strong>OpenOptimizer</strong>
+          <strong>Open</strong>
           <span>Otimizador do Notebook</span>
         </div>
       </div>
@@ -125,6 +125,10 @@
           <button class="nav-item" data-page="desempenho">
             <span class="nav-icon" data-gloss="desempenho" data-tone="red"></span>
             <span>Desempenho</span>
+          </button>
+          <button class="nav-item" data-page="boost">
+            <span class="nav-icon" data-gloss="rocket" data-tone="amber"></span>
+            <span>Boost</span>
           </button>
           <button class="nav-item" data-page="jogos">
             <span class="nav-icon" data-gloss="gamepad" data-tone="rose"></span>
@@ -756,6 +760,87 @@
           </div>
         </section>
 
+        <!-- ========================= Boost ========================= -->
+        <section class="page" id="page-boost">
+          <div class="grid">
+            <article class="card span-6">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="bolt" data-tone="amber"></span>
+                  <h3>Boost do app</h3>
+                </div>
+                <span class="chip">interface</span>
+              </header>
+              <p class="text">Desliga o vidro (blur) e as animações da interface. O FPS é medido com <strong>requestAnimationFrame</strong> antes e depois, e o ganho aparece em %.</p>
+              <label class="setting-row">
+                <span>Modo desempenho</span>
+                <input type="checkbox" id="setting-performance-mode" class="toggle">
+              </label>
+              <div class="stat-row">
+                <div class="stat"><span>FPS antes</span><strong data-bind="boost-fps-before">–</strong></div>
+                <div class="stat"><span>FPS depois</span><strong data-bind="boost-fps-after">–</strong></div>
+                <div class="stat"><span>Ganho</span><strong data-bind="boost-fps-gain">–</strong></div>
+              </div>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="boost_measure">
+                  <span class="btn-label">Medir e ativar</span>
+                </button>
+              </div>
+              <p class="note">O FPS da interface depende da máquina e do que está aberto; o ganho pode variar a cada medição.</p>
+            </article>
+
+            <article class="card span-6">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="activity" data-tone="green"></span>
+                  <h3>Boost de latência</h3>
+                </div>
+                <span class="chip">medição real</span>
+              </header>
+              <p class="text">Ping TCP para vários alvos (porta 53) com média, mínima, máxima e jitter, mais a comparação de latência dos DNS públicos.</p>
+              <div class="stat-row">
+                <div class="stat"><span>Média</span><strong data-bind="boost-ping-avg">–</strong></div>
+                <div class="stat"><span>Mín / Máx</span><strong data-bind="boost-ping-range">–</strong></div>
+                <div class="stat"><span>Jitter</span><strong data-bind="boost-ping-jitter">–</strong></div>
+              </div>
+              <div class="stack" data-list="boost-ping-targets"></div>
+              <div class="stack" data-list="boost-dns"></div>
+              <p class="muted" data-bind="boost-dns-note"></p>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="boost_latency">
+                  <span class="btn-label">Medir latência e DNS</span>
+                </button>
+              </div>
+              <p class="note">Medir não muda nada: ping e consultas DNS são apenas leituras.</p>
+            </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="power" data-tone="red"></span>
+                  <h3>Boost do sistema (reversível)</h3>
+                </div>
+                <span class="chip" data-bind="boost-backup-chip">sem backup</span>
+              </header>
+              <div class="info-grid" data-list="boost-system"></div>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="boost_apply">
+                  <span class="btn-label">Boost agora</span>
+                </button>
+                <button class="btn btn-ghost" data-action="boost_restore">
+                  <span class="btn-label">Restaurar padrão</span>
+                </button>
+              </div>
+              <ul class="hint-list">
+                <li><strong>Efeitos visuais:</strong> VisualFXSetting = melhor desempenho, animações de janela desligadas e Aero Peek desligado (três valores em HKCU, com backup em %APPDATA%\OtimizadorPC\boost_backup.json).</li>
+                <li><strong>Energia:</strong> muda para Alto desempenho guardando o plano anterior (restaurável).</li>
+                <li><strong>Game Mode:</strong> liga o modo jogo do Windows guardando o valor anterior (restaurável).</li>
+                <li><strong>Honesto:</strong> são ajustes reversíveis do sistema - ajudam a responsividade, mas não garantem mais FPS nos jogos.</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
         <!-- ========================= Rede ========================= -->
         <section class="page" id="page-rede">
           <div class="grid">
@@ -1112,6 +1197,98 @@
         <!-- ========================= VPN ========================= -->
         <section class="page" id="page-vpn">
           <div class="grid">
+            <article class="card span-12" id="mullvad-card">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="vpn" data-tone="purple"></span>
+                  <h3>Mullvad VPN</h3>
+                </div>
+                <span class="vpn-status off" id="mullvad-status">verificando…</span>
+              </header>
+              <div class="mullvad-layout">
+                <div>
+                  <div class="info-grid">
+                    <div class="info"><span>Localização atual</span><strong data-bind="mullvad-location">–</strong></div>
+                    <div class="info"><span>IP da VPN</span><strong data-bind="mullvad-ip">–</strong></div>
+                    <div class="info"><span>Relay</span><strong data-bind="mullvad-relay">–</strong></div>
+                    <div class="info"><span>Lockdown mode</span><strong data-bind="mullvad-lockdown">–</strong></div>
+                  </div>
+                  <p class="muted" data-bind="mullvad-note"></p>
+                  <p class="muted" id="mullvad-missing" hidden>
+                    Mullvad VPN não instalado. Baixe em
+                    <a href="https://mullvad.net" target="_blank" rel="noopener">mullvad.net</a>.
+                  </p>
+                </div>
+                <div class="mullvad-controls">
+                  <div class="mullvad-actions">
+                    <button class="btn btn-primary btn-lg" data-action="vpn_mullvad_connect">
+                      <span class="btn-label">Conectar VPN</span>
+                    </button>
+                    <button class="btn btn-ghost btn-lg" data-action="vpn_mullvad_disconnect">
+                      <span class="btn-label">Desconectar VPN</span>
+                    </button>
+                  </div>
+                  <label class="setting-row">
+                    <span>País do servidor</span>
+                    <select id="mullvad-country" class="select">
+                      <option value="br">Brasil</option>
+                      <option value="us">EUA</option>
+                      <option value="de">Alemanha</option>
+                      <option value="gb">Reino Unido</option>
+                      <option value="ca">Canadá</option>
+                      <option value="jp">Japão</option>
+                      <option value="se">Suécia</option>
+                      <option value="nl">Países Baixos</option>
+                      <option value="fr">França</option>
+                      <option value="ch">Suíça</option>
+                    </select>
+                  </label>
+                  <div class="mullvad-actions">
+                    <button class="btn btn-ghost" data-action="vpn_mullvad_location">
+                      <span class="btn-label">Aplicar país</span>
+                    </button>
+                    <button class="btn btn-ghost" data-action="open_vpn_client" data-key="mullvad" id="mullvad-open">
+                      <span class="btn-label">Abrir Mullvad</span>
+                    </button>
+                  </div>
+                  <label class="setting-row">
+                    <span>Conectar ao abrir o app</span>
+                    <input type="checkbox" id="setting-mullvad-autoconnect" class="toggle">
+                  </label>
+                  <p class="note">Conectar e desconectar só acontecem quando você clica. O app nunca lê nem guarda dados da conta.</p>
+                </div>
+              </div>
+            </article>
+
+            <article class="card span-12" id="warp-card">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="globe" data-tone="teal"></span>
+                  <h3>Open VPN (grátis)</h3>
+                </div>
+                <span class="vpn-status off" id="warp-status">verificando…</span>
+              </header>
+              <div class="info-grid">
+                <div class="info"><span>Serviço</span><strong>Cloudflare WARP (1.1.1.1)</strong></div>
+                <div class="info"><span>Estado</span><strong data-bind="warp-state">–</strong></div>
+                <div class="info"><span>Motivo</span><strong data-bind="warp-reason">–</strong></div>
+              </div>
+              <p class="muted" data-bind="warp-note"></p>
+              <p class="muted" id="warp-missing" hidden>
+                Cloudflare WARP não instalado. Baixe em
+                <a href="https://one.one.one.one" target="_blank" rel="noopener">one.one.one.one</a>.
+              </p>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="vpn_warp_connect">
+                  <span class="btn-label">Conectar</span>
+                </button>
+                <button class="btn btn-ghost" data-action="vpn_warp_disconnect">
+                  <span class="btn-label">Desconectar</span>
+                </button>
+              </div>
+              <p class="note">VPN gratuita da Cloudflare (WARP). Conectar/desconectar só acontece pelo clique.</p>
+            </article>
+
             <article class="card span-7">
               <header class="card-head">
                 <div class="card-title">
@@ -1514,9 +1691,9 @@
               <header class="card-head">
                 <div class="card-title">
                   <span class="card-icon" data-gloss="sobre" data-tone="red"></span>
-                  <h3>OpenOptimizer</h3>
+                  <h3>Open</h3>
                 </div>
-                <span class="chip">v2.2.2</span>
+                <span class="chip">v2.4.0</span>
               </header>
               <p class="text">
                 Utilitário de manutenção gratuito para Windows 10/11 com interface
@@ -1534,7 +1711,7 @@
                 <div class="info"><span>Empacotamento</span><strong>PyInstaller (um EXE)</strong></div>
                 <div class="info"><span>Idioma</span><strong>Português do Brasil</strong></div>
                 <div class="info"><span>Privilégios</span><strong data-bind="admin-badge">–</strong></div>
-                <div class="info"><span>Versão</span><strong>2.2.2</strong></div>
+                <div class="info"><span>Versão</span><strong>2.4.0</strong></div>
               </div>
             </article>
 
