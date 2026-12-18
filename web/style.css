@@ -1971,10 +1971,10 @@ body.hide-ping [data-card="ping"] { display: none; }
   place-items: end center;
   padding-bottom: 12vh;
   background-color: #0b0e14;
-  background-image: url("splash.png"), url("banner.jpg");
-  background-size: cover, cover;
-  background-position: center, center;
-  background-repeat: no-repeat, no-repeat;
+  background-image: url("splash.png");
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
   opacity: 1;
   transition: opacity 0.4s ease;
 }

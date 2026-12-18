@@ -20,12 +20,12 @@ VSVersionInfo(
           [
             StringStruct('CompanyName', 'Davi Nunes Oliveira'),
             StringStruct('FileDescription', 'Open - Otimizador do Notebook'),
-            StringStruct('FileVersion', '2.5.3'),
+            StringStruct('FileVersion', '2.5.4'),
             StringStruct('InternalName', 'Open'),
             StringStruct('LegalCopyright', '© 2026 Davi Nunes Oliveira'),
             StringStruct('OriginalFilename', 'Open.exe'),
             StringStruct('ProductName', 'Open'),
-            StringStruct('ProductVersion', '2.5.3'),
+            StringStruct('ProductVersion', '2.5.4'),
             StringStruct(
               'Comments',
               'https://github.com/davsteam14re-code/openoptimizer',
