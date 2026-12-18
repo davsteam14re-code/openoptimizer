@@ -1658,6 +1658,119 @@
     renderMovieHistory();
   }
 
+  // ------------------------------------------------------------------ laren arrastável
+  const LAREN_POS_KEY = 'oo-laren-pos';
+  const larenState = { pointerId: null, offsetX: 0, offsetY: 0, startX: 0, startY: 0, moved: false };
+
+  function clampLaren(face, x, y) {
+    const width = face.offsetWidth || 64;
+    const height = face.offsetHeight || 64;
+    return {
+      x: clamp(x, 0, Math.max(0, window.innerWidth - width)),
+      y: clamp(y, 0, Math.max(0, window.innerHeight - height)),
+    };
+  }
+
+  function saveLarenPosition(face) {
+    try {
+      localStorage.setItem(LAREN_POS_KEY, JSON.stringify({
+        x: Math.round(parseFloat(face.style.left) || 0),
+        y: Math.round(parseFloat(face.style.top) || 0),
+      }));
+    } catch {
+      // sem persistência em modo privado
+    }
+  }
+
+  function restoreLarenPosition() {
+    const face = $('.laren-face');
+    if (!face) return;
+    let pos = null;
+    try {
+      pos = JSON.parse(localStorage.getItem(LAREN_POS_KEY) || 'null');
+    } catch {
+      pos = null;
+    }
+    if (!pos || typeof pos.x !== 'number' || typeof pos.y !== 'number') return;
+    face.classList.add('floating');
+    const { x, y } = clampLaren(face, pos.x, pos.y);
+    face.style.left = `${x}px`;
+    face.style.top = `${y}px`;
+  }
+
+  function initLaren() {
+    const face = $('.laren-face');
+    if (!face) return;
+    restoreLarenPosition();
+
+    face.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      const rect = face.getBoundingClientRect();
+      larenState.pointerId = event.pointerId;
+      larenState.offsetX = event.clientX - rect.left;
+      larenState.offsetY = event.clientY - rect.top;
+      larenState.startX = event.clientX;
+      larenState.startY = event.clientY;
+      larenState.moved = false;
+      try {
+        face.setPointerCapture(event.pointerId);
+      } catch {
+        // ponteiro sintético ou sem suporte: segue sem captura
+      }
+    });
+
+    face.addEventListener('pointermove', (event) => {
+      if (larenState.pointerId !== event.pointerId) return;
+      if (!larenState.moved) {
+        if (Math.hypot(event.clientX - larenState.startX, event.clientY - larenState.startY) < 5) return;
+        // só solta do fluxo quando o arrasto começa de verdade (toque simples não muda nada)
+        const rect = face.getBoundingClientRect();
+        face.classList.add('floating', 'dragging');
+        face.style.left = `${rect.left}px`;
+        face.style.top = `${rect.top}px`;
+        larenState.moved = true;
+      }
+      const { x, y } = clampLaren(face, event.clientX - larenState.offsetX, event.clientY - larenState.offsetY);
+      face.style.left = `${x}px`;
+      face.style.top = `${y}px`;
+    });
+
+    const finish = (event) => {
+      if (larenState.pointerId !== event.pointerId) return;
+      try {
+        face.releasePointerCapture(event.pointerId);
+      } catch {
+        // já liberado
+      }
+      if (larenState.moved) {
+        face.classList.remove('dragging');
+        saveLarenPosition(face);
+      }
+      larenState.pointerId = null;
+    };
+    face.addEventListener('pointerup', finish);
+    face.addEventListener('pointercancel', finish);
+
+    window.addEventListener('resize', () => {
+      if (!face.classList.contains('floating')) return;
+      const { x, y } = clampLaren(face, parseFloat(face.style.left) || 0, parseFloat(face.style.top) || 0);
+      face.style.left = `${x}px`;
+      face.style.top = `${y}px`;
+    });
+
+    $('#laren-reset')?.addEventListener('click', () => {
+      try {
+        localStorage.removeItem(LAREN_POS_KEY);
+      } catch {
+        // sem localStorage: nada a limpar
+      }
+      face.classList.remove('floating', 'dragging');
+      face.style.left = '';
+      face.style.top = '';
+      toast('Laren de volta ao lugar original.');
+    });
+  }
+
   // ------------------------------------------------------------------ limpeza
   async function clearAppCache() {
     if (clearing) return;
@@ -2068,6 +2181,7 @@ void main() {
 
     // Filmes
     initFilmes();
+    initLaren();
 
     // Manutenção
     ['cleanup-start', 'quick-clear', 'boost-clear'].forEach((id) => {

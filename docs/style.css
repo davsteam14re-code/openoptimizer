@@ -1105,13 +1105,33 @@ details strong { color: var(--text); font-weight: 600; }
   width: 64px;
   height: 64px;
   flex: none;
-  pointer-events: none; /* discreto: nunca rouba o toque */
+  cursor: grab;
+  touch-action: none; /* arrastar com o dedo sem rolar a página */
+  user-select: none;
+  -webkit-user-select: none;
+  animation: laren-bob 5s ease-in-out infinite;
 }
 
 .laren-face svg { width: 64px; height: 64px; }
 
 .laren-face.lg,
 .laren-face.lg svg { width: 80px; height: 80px; }
+
+.laren-face.floating {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+}
+
+.laren-face.dragging {
+  cursor: grabbing;
+  animation: none;
+}
+
+@keyframes laren-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
 
 .laren-bubble {
   flex: 1;
