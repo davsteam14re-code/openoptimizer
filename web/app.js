@@ -113,6 +113,11 @@ const state = {
   movieServices: [],
   movieService: 'netflix',
   movieHistory: [],
+  gamePlatform: 'hydra',
+  steamGames: [],
+  steamFound: null,
+  estimateTarget: null,
+  gameCaptureTimer: null,
   gpu: { running: false, mode: null, raf: 0, startTime: 0, lastSecond: 0, fpsHistory: [], frameTimes: [], program: null, gl: null, uniforms: {}, renderer: '' },
 };
 
@@ -157,7 +162,10 @@ const PAGE_LOADERS = {
   assistente: loadAssistente,
   filmes: loadFilmes,
   ctdebloat: loadCtDebloat,
-  configuracoes: loadOllamaModels,
+  configuracoes: () => {
+    loadOllamaModels();
+    loadUpdateCache();
+  },
   jogos: loadJogos,
   melhoria: loadMelhoria,
   benchmark: loadBenchmark,
@@ -204,6 +212,16 @@ const ACTION_LABELS = {
   integrity_check: 'Consultando…',
   integrity_open: 'Abrindo…',
   integrity_copy: 'Copiando…',
+  steam_play: 'Abrindo…',
+  steam_open_client: 'Abrindo…',
+  game_fps_start: 'Iniciando…',
+  game_fps_stop: 'Parando…',
+  game_bar: 'Ativando…',
+  estimate_close: 'Fechando…',
+  update_check: 'Verificando…',
+  update_download: 'Baixando…',
+  update_open_release: 'Abrindo…',
+  open_download_folder: 'Abrindo…',
   boost_measure: 'Medindo…',
   boost_latency: 'Medindo…',
   boost_apply: 'Aplicando…',
@@ -1429,6 +1447,50 @@ async function runAction(name, button) {
       return invoke('integrity_open');
     case 'integrity_copy':
       return copyIntegrityHash();
+    case 'game_fps_start': {
+      const game = {
+        platform: button?.dataset.platform || 'steam',
+        name: button?.dataset.name || '',
+        appid: button?.dataset.appid || '',
+        executable: button?.dataset.exe || '',
+        install_dir: button?.dataset.installDir || '',
+      };
+      const result = await state.api.game_fps_start(game);
+      report(result);
+      updateFpsCapture(result?.status || { running: Boolean(result?.ok) });
+      if (result?.ok) startFpsPolling();
+      return result;
+    }
+    case 'game_fps_stop': {
+      const result = await state.api.game_fps_stop();
+      report(result);
+      updateFpsCapture(result?.status || {});
+      return result;
+    }
+    case 'game_bar':
+      return ensureGameBar();
+    case 'steam_play': {
+      const result = await state.api.steam_play(button?.dataset.appid || '');
+      report(result);
+      return result;
+    }
+    case 'steam_open_client':
+      return invoke('steam_open_client');
+    case 'game_estimate':
+      return showEstimate(button?.dataset.appid || '', button?.dataset.name || '', button?.dataset.exe || '');
+    case 'estimate_close': {
+      const card = document.getElementById('fps-estimate-card');
+      if (card) card.hidden = true;
+      return null;
+    }
+    case 'update_check':
+      return checkForUpdates();
+    case 'update_download':
+      return downloadUpdate();
+    case 'update_open_release':
+      return invoke('open_release_page');
+    case 'open_download_folder':
+      return invoke('open_file_location', [button?.dataset.path || '']);
     case 'heuristic_scan':
       return loadHeuristic();
     case 'quarantine_startup': {
@@ -2683,12 +2745,17 @@ async function askAssistant(question) {
     input.value = '';
     resizeAssistantInput();
   }
+  // últimas mensagens para o Laren continuar o assunto
+  const history = state.chat
+    .slice(-6)
+    .filter((message) => !message.pending && message.text)
+    .map((message) => ({ role: message.role, text: message.text }));
   pushChat({ role: 'user', text });
   pushChat({ role: 'bot', text: 'Pensando com os dados do PC…', pending: true });
   state.chatBusy = true;
   renderChat();
   try {
-    const result = await state.api.assistant_ask(text);
+    const result = await state.api.assistant_ask(text, history);
     const last = state.chat[state.chat.length - 1];
     if (!last || last.role !== 'bot') return;
     last.pending = false;
@@ -2878,14 +2945,27 @@ function setupWalkingMascot() {
   const schedule = () => {
     setTimeout(step, 6000 + Math.random() * 4000);
   };
+  const isClearSpot = (candidateX, candidateY) => {
+    const element = document.elementFromPoint(candidateX + size / 2, candidateY + size / 2);
+    if (!element) return true;
+    return !element.closest('input, textarea, select, button, a, label, .btn, .toggle');
+  };
   const step = () => {
     if (!settings.mascot_show || dragging || anyModalOpen() || document.hidden) {
       schedule();
       return;
     }
     const margin = 16;
-    const targetX = margin + Math.random() * Math.max(1, window.innerWidth - size - margin * 2);
-    const targetY = margin + Math.random() * Math.max(1, window.innerHeight - size - margin * 2);
+    let targetX = x;
+    let targetY = y;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const candidateX = margin + Math.random() * Math.max(1, window.innerWidth - size - margin * 2);
+      const candidateY = margin + Math.random() * Math.max(1, window.innerHeight - size - margin * 2);
+      if (!isClearSpot(candidateX, candidateY)) continue;
+      targetX = candidateX;
+      targetY = candidateY;
+      break;
+    }
     mascot.classList.toggle('flip', targetX < x);
     ({ x, y } = clampPosition(targetX, targetY));
     place();
@@ -3322,24 +3402,24 @@ async function openProcessDetails(pid) {
 /* -------------------------------------------------------------- jogos (Hydra) */
 async function loadJogos(force = false) {
   if (!state.api) return;
-  setList('hydra-games', skeletonLines(3));
-  setText('hydra-count', '…');
+  setList('platform-games', skeletonLines(3));
+  setText('games-count', '…');
   try {
-    const info = await state.api.hydra_games(Boolean(force));
-    state.games = info.games || [];
-    setText('hydra-count', `${state.games.length} jogo${state.games.length === 1 ? '' : 's'}`);
-    setText(
-      'hydra-note',
-      info.found
-        ? `Banco lido em ${info.db_path}${info.error ? ` (aviso: ${info.error})` : ''}`
-        : 'Biblioteca do Hydra não encontrada. Use "Escolher banco do Hydra…" para apontar a pasta.',
-    );
-    renderGames();
+    const [hydraInfo, steamInfo] = await Promise.all([
+      state.api.hydra_games(Boolean(force)),
+      state.api.steam_games().catch(() => null),
+    ]);
+    state.games = hydraInfo?.games || [];
+    state.steamGames = steamInfo?.games || [];
+    state.steamFound = Boolean(steamInfo?.found);
+    renderPlatformGames();
     loadGameCovers();
+    loadSteamIcons();
   } catch (error) {
-    setList('hydra-games', emptyBox(`Falha ao ler a biblioteca: ${error}`));
-    setText('hydra-count', '–');
+    setList('platform-games', emptyBox(`Falha ao ler a biblioteca: ${error}`));
+    setText('games-count', '–');
   }
+  loadPresentmonNote();
 }
 
 function gameCard(game) {
@@ -3351,25 +3431,71 @@ function gameCard(game) {
     <span class="game-meta">${esc(game.shop)}${game.playtime_minutes ? ` · ${Math.round(game.playtime_minutes / 60)} h` : ''}${game.favorite ? ' · ★' : ''}</span>
     <span class="game-exe" title="${esc(game.executable || '')}">${game.executable ? esc(shortPath(game.executable)) : 'executável não conhecido'}</span>
     <div class="game-actions">
-      <button class="btn btn-primary btn-xs" data-action="hydra_play" data-exe="${esc(game.executable)}" ${game.executable ? '' : 'disabled'}>
-        <span class="btn-label">Jogar</span>
-      </button>
-      <button class="btn btn-ghost btn-xs" data-action="hydra_turbo">
-        <span class="btn-label">Turbo</span>
-      </button>
+      <button class="btn btn-ghost btn-xs" data-action="hydra_turbo"><span class="btn-label">Boost</span></button>
+      <button class="btn btn-primary btn-xs" data-action="hydra_play" data-exe="${esc(game.executable)}" ${game.executable ? '' : 'disabled'}><span class="btn-label">Jogar</span></button>
+      <button class="btn btn-ghost btn-xs" data-action="game_fps_start" data-platform="hydra" data-name="${esc(game.title)}" data-exe="${esc(game.executable)}" title="Jogar com FPS: inicia o jogo e mede o FPS real" ${game.executable ? '' : 'disabled'}><span class="btn-label">FPS ▶</span></button>
+      <button class="btn btn-ghost btn-xs" data-action="game_estimate" data-name="${esc(game.title)}" data-exe="${esc(game.executable)}" title="Estimar FPS pelas suas peças"><span class="btn-label">Estimar</span></button>
     </div>
   </article>`;
 }
 
-function renderGames() {
+function steamGameCard(game) {
+  return `<article class="game-card">
+    <div class="game-cover" data-steam-icon="${esc(game.appid)}">
+      ${game.icon ? '<img alt="" loading="lazy">' : `<span>${esc((game.name || '?').slice(0, 1).toUpperCase())}</span>`}
+    </div>
+    <strong class="game-title" title="${esc(game.name)}">${esc(game.name)}</strong>
+    <span class="game-meta">Steam · ${fmtBytes(game.size)}</span>
+    <span class="game-exe" title="${esc(game.install_dir || '')}">${game.install_dir ? esc(shortPath(game.install_dir)) : 'pasta não informada'}</span>
+    <div class="game-actions">
+      <button class="btn btn-ghost btn-xs" data-action="hydra_turbo"><span class="btn-label">Boost</span></button>
+      <button class="btn btn-primary btn-xs" data-action="steam_play" data-appid="${esc(game.appid)}"><span class="btn-label">Jogar</span></button>
+      <button class="btn btn-ghost btn-xs" data-action="game_fps_start" data-platform="steam" data-appid="${esc(game.appid)}" data-name="${esc(game.name)}" data-install-dir="${esc(game.install_dir || '')}" title="Jogar com FPS: inicia o jogo e mede o FPS real"><span class="btn-label">FPS ▶</span></button>
+      <button class="btn btn-ghost btn-xs" data-action="game_estimate" data-appid="${esc(game.appid)}" data-name="${esc(game.name)}" title="Estimar FPS pelas suas peças"><span class="btn-label">Estimar</span></button>
+    </div>
+  </article>`;
+}
+
+function renderPlatformGames() {
   const filter = state.gamesFilter.trim().toLowerCase();
+  const steam = state.gamePlatform === 'steam';
+  const source = steam ? state.steamGames || [] : state.games || [];
   const games = filter
-    ? state.games.filter((game) => String(game.title).toLowerCase().includes(filter))
-    : state.games;
+    ? source.filter((game) => String(steam ? game.name : game.title).toLowerCase().includes(filter))
+    : source;
   setList(
-    'hydra-games',
-    games.length ? games.map(gameCard).join('') : emptyBox('Nenhum jogo encontrado.'),
+    'platform-games',
+    games.length
+      ? games.map(steam ? steamGameCard : gameCard).join('')
+      : emptyBox(
+          steam
+            ? state.steamFound === false
+              ? 'Steam não encontrada nesta máquina.'
+              : 'Nenhum jogo da Steam encontrado.'
+            : 'Nenhum jogo encontrado.',
+        ),
   );
+  setText('games-count', `${games.length} jogo${games.length === 1 ? '' : 's'}`);
+  setText(
+    'games-source',
+    steam
+      ? 'Leitura somente leitura da biblioteca instalada da Steam (libraryfolders.vdf + appmanifest). O Open nunca altera os arquivos da Steam.'
+      : 'Leitura somente leitura da biblioteca do Hydra Launcher (LevelDB copiado para uma pasta temporária). O Open nunca escreve nos arquivos do Hydra.',
+  );
+  setText(
+    'games-note',
+    steam
+      ? state.steamFound === false
+        ? 'Steam não encontrada nesta máquina.'
+        : `Steam: ${(state.steamGames || []).length} item(ns) instalado(s).`
+      : `${(state.games || []).length} jogo(s) na biblioteca do Hydra.`,
+  );
+  document.querySelectorAll('[data-platform-only]').forEach((element) => {
+    element.hidden = element.dataset.platformOnly !== state.gamePlatform;
+  });
+  document.querySelectorAll('[data-game-platform]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.gamePlatform === state.gamePlatform);
+  });
 }
 
 async function loadGameCovers() {
@@ -3386,6 +3512,268 @@ async function loadGameCovers() {
       /* capa é opcional */
     }
   }
+}
+
+async function loadSteamIcons() {
+  if (!state.api) return;
+  const nodes = [...document.querySelectorAll('[data-steam-icon]')].filter(
+    (node) => node.querySelector('img') && !node.dataset.iconDone,
+  );
+  for (const node of nodes.slice(0, 80)) {
+    node.dataset.iconDone = '1';
+    try {
+      const icon = await state.api.steam_icon(node.dataset.steamIcon);
+      if (icon?.found && icon.data_uri) node.querySelector('img').src = icon.data_uri;
+    } catch (error) {
+      /* ícone é opcional */
+    }
+  }
+}
+
+async function showEstimate(appid, name, executable = '') {
+  const card = document.getElementById('fps-estimate-card');
+  if (!card || !state.api) return;
+  state.estimateTarget = { appid: appid || '', name: name || '', executable };
+  card.hidden = false;
+  setText('estimate-game', name || 'jogo');
+  setList('estimate-presets', skeletonLines(3));
+  setText('estimate-power', 'Medindo o poder do PC (benchmark interno)…');
+  setText('estimate-weight', 'Peso: calculando…');
+  setList('estimate-notes', '');
+  updateEstimateActions(state.estimateTarget);
+  card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  try {
+    const weight = document.getElementById('estimate-weight')?.value || 'auto';
+    const result = await state.api.steam_fps_estimate(appid || '', name || '', weight);
+    renderEstimate(result);
+  } catch (error) {
+    setList('estimate-presets', emptyBox(`Falha na estimativa: ${error}`));
+  }
+}
+
+function updateEstimateActions(target) {
+  const play = document.querySelector('#fps-estimate-card [data-action="steam_play"], #fps-estimate-card [data-action="hydra_play"]');
+  if (!play) return;
+  if (target.appid) {
+    play.dataset.action = 'steam_play';
+    play.dataset.appid = target.appid;
+    delete play.dataset.exe;
+    play.disabled = false;
+  } else {
+    play.dataset.action = 'hydra_play';
+    play.dataset.exe = target.executable || '';
+    delete play.dataset.appid;
+    play.disabled = !target.executable;
+  }
+}
+
+function renderEstimate(result) {
+  if (!result) return;
+  if (!result.known) {
+    setList('estimate-presets', emptyBox(result.message || 'Sem dados para este jogo.'));
+    setText('estimate-power', '');
+    setText('estimate-weight', 'Peso: desconhecido - escolha um peso acima');
+    setList('estimate-notes', '');
+    return;
+  }
+  setList(
+    'estimate-presets',
+    (result.presets || [])
+      .map(
+        (preset) => `<div class="fps-preset">
+      <span class="fps-preset-label">${esc(preset.label)}</span>
+      <strong class="fps-preset-range">${preset.low}-${preset.high} fps</strong>
+      <div class="fps-bar"><div class="fps-fill ${preset.tone}" style="width:${Math.min(100, (preset.fps / 140) * 100)}%"></div></div>
+    </div>`,
+      )
+      .join(''),
+  );
+  const power = result.power || {};
+  setText(
+    'estimate-power',
+    `PC: ${power.cpu || 'CPU'} · ${power.gpu || 'GPU'} · ${fmtBytes(power.ram_total || 0)} · poder ${power.score ?? '–'}/100 (benchmark CPU ${power.cpu_multi ?? '–'} ops/s)`,
+  );
+  setText('estimate-weight', `Peso do jogo: ${result.weight_label || '–'}`);
+  setList('estimate-notes', (result.notes || []).map((note) => `<li>${esc(note)}</li>`).join(''));
+}
+
+function updateFpsCapture(status) {
+  const data = status || {};
+  const badge = document.getElementById('fps-capture-state');
+  if (badge) {
+    badge.className = `vpn-status ${data.running ? 'warn' : data.summary?.ok ? 'on' : 'off'}`;
+    badge.textContent = data.running ? 'capturando' : data.summary ? 'concluído' : 'parado';
+  }
+  setText('fps-live', data.fps ?? '–');
+  setText('fps-low', data.low1 ?? '–');
+  setText('fps-max', data.max ?? '–');
+  setText('fps-game', data.game || '–');
+  if (data.error) {
+    setText('fps-note', `Erro: ${data.error}`);
+  } else if (data.summary) {
+    const summary = data.summary;
+    setText(
+      'fps-note',
+      summary.ok
+        ? `Resumo: média ${summary.avg_fps} fps · 1% low ${summary.low1_fps} · máx ${summary.max_fps} · ${summary.frames} quadros em ${summary.seconds} s (${summary.game}).`
+        : `A captura terminou sem dados: ${summary.error || 'erro desconhecido'}.`,
+    );
+  } else if (data.running) {
+    setText(
+      'fps-note',
+      `Capturando ${data.process ? `(${data.process}, PID ${data.pid})` : '(procurando o processo…)'} há ${data.elapsed || 0}s.`,
+    );
+  }
+}
+
+function startFpsPolling() {
+  if (state.gameCaptureTimer) return;
+  state.gameCaptureTimer = setInterval(async () => {
+    if (!state.api) return;
+    try {
+      const status = await state.api.game_fps_status();
+      updateFpsCapture(status);
+      if (!status?.running) {
+        clearInterval(state.gameCaptureTimer);
+        state.gameCaptureTimer = null;
+      }
+    } catch (error) {
+      /* ignora falha de polling */
+    }
+  }, 2000);
+}
+
+async function loadPresentmonNote() {
+  if (!state.api) return;
+  try {
+    const status = await state.api.presentmon_status();
+    setText(
+      'presentmon-note',
+      status?.installed
+        ? `PresentMon: ${shortPath(status.path || '')}${status.admin ? '' : ' · sem privilégios de administrador (a captura pode falhar)'}`
+        : `PresentMon não instalado. Instale com: ${status?.install_hint || 'winget install --id Intel.PresentMon -e'}`,
+    );
+  } catch (error) {
+    setText('presentmon-note', `PresentMon: falha ao detectar (${error})`);
+  }
+}
+
+function setupJogos() {
+  document.addEventListener('click', (event) => {
+    const platform = event.target.closest('[data-game-platform]');
+    if (platform) {
+      state.gamePlatform = platform.dataset.gamePlatform;
+      renderPlatformGames();
+      loadSteamIcons();
+      loadGameCovers();
+    }
+  });
+  const weight = document.getElementById('estimate-weight');
+  if (weight) {
+    weight.addEventListener('change', () => {
+      if (state.estimateTarget) {
+        showEstimate(state.estimateTarget.appid, state.estimateTarget.name, state.estimateTarget.executable);
+      }
+    });
+  }
+}
+
+/* ------------------------------------------------------------- atualizações */
+function compareVersions(current, latest) {
+  const toParts = (value) => String(value || '').match(/\d+/g)?.map(Number) || [0];
+  const left = toParts(current);
+  const right = toParts(latest);
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = left[index] || 0;
+    const b = right[index] || 0;
+    if (a !== b) return a < b ? -1 : 1;
+  }
+  return 0;
+}
+
+function loadUpdateCache() {
+  if (!settings.update_last_tag) return;
+  const latest = String(settings.update_last_tag);
+  setText('update-chip', `em cache: ${latest}`);
+  setText(
+    'update-status',
+    `Última verificação: ${latest}${settings.update_last_check ? ` em ${String(settings.update_last_check).replace('T', ' ')}` : ''}. Clique para verificar de novo.`,
+  );
+}
+
+async function checkForUpdates() {
+  await withBusy('update_check', async () => {
+    setText('update-chip', 'consultando…');
+    const result = await state.api.check_updates(false);
+    if (!result?.ok) {
+      setText('update-chip', 'falhou');
+      setText('update-status', result?.message || 'Não foi possível verificar agora.');
+      toast(result?.message || 'Não foi possível verificar atualizações.', 'error');
+      return;
+    }
+    const current = result.current || '?';
+    const latest = result.version || '?';
+    const date = result.published_at ? new Date(result.published_at).toLocaleDateString('pt-BR') : '';
+    setText('update-chip', result.cached ? 'verificação em cache' : 'verificado agora');
+    const download = document.querySelector('[data-action="update_download"]');
+    const release = document.querySelector('[data-action="update_open_release"]');
+    if (result.update_available) {
+      setText('update-status', `Você está na v${current} - a mais recente é v${latest}${date ? ` (${date})` : ''}.`);
+      setList(
+        'update-notes',
+        `<div class="disk">
+          <div class="disk-head"><span class="disk-name">Notas da release</span><span class="disk-pct">v${esc(latest)}</span></div>
+          <div class="disk-meta"><span>${esc((result.body || 'Sem notas.').slice(0, 600)).replace(/\n/g, '<br>')}</span></div>
+        </div>`,
+      );
+    } else {
+      setText('update-status', 'Você já está na versão mais recente ✔');
+      setList('update-notes', '');
+    }
+    if (download) download.hidden = !result.update_available;
+    if (release) release.hidden = !result.html_url;
+  });
+}
+
+async function downloadUpdate() {
+  await withBusy('update_download', async () => {
+    setText('update-progress', 'Baixando…');
+    const timer = setInterval(async () => {
+      try {
+        const progress = await state.api.update_download_progress();
+        if (progress?.total) {
+          const percent = Math.min(100, Math.round((progress.read / progress.total) * 100));
+          setText('update-progress', `Baixando: ${percent}% (${fmtBytes(progress.read)} de ${fmtBytes(progress.total)})`);
+        } else if (progress?.running) {
+          setText('update-progress', `Baixando: ${fmtBytes(progress.read)}…`);
+        }
+      } catch (error) {
+        /* progresso é opcional */
+      }
+    }, 1000);
+    try {
+      const result = await state.api.download_update();
+      if (result?.ok) {
+        setText('update-progress', result.message || '');
+        toast(result.message || 'Atualização baixada.', 'success');
+        setList(
+          'update-notes',
+          `<div class="disk">
+            <div class="disk-head"><span class="disk-name">Atualização baixada</span><span class="vpn-status on">pronta</span></div>
+            <div class="disk-meta"><span>${esc(result.path || '')}</span><button class="btn btn-ghost btn-xs" data-action="open_download_folder" data-path="${esc(result.path || '')}"><span class="btn-label">Abrir pasta</span></button></div>
+          </div>`,
+        );
+      } else {
+        setText('update-progress', result?.message || 'Falha no download.');
+        toast(result?.message || 'Falha no download.', 'error');
+        const release = document.querySelector('[data-action="update_open_release"]');
+        if (release) release.hidden = false;
+      }
+    } finally {
+      clearInterval(timer);
+    }
+  });
 }
 
 async function chooseHydraDb() {
@@ -4052,7 +4440,7 @@ function setupProcesses() {
   if (gamesFilter) {
     gamesFilter.addEventListener('input', () => {
       state.gamesFilter = gamesFilter.value;
-      renderGames();
+      renderPlatformGames();
     });
   }
 }
@@ -4105,6 +4493,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupSettings();
   setupAssistant();
   setupFilmes();
+  setupJogos();
   setupWalkingMascot();
   setupTabs();
   setupResize();

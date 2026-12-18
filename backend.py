@@ -1875,26 +1875,67 @@ def _assistant_norm(text: str) -> str:
 
 
 _ASSISTANT_INTENTS = (
-    ("nota", ("nota", "pontuacao", "score", "eixo", "eixos", "avaliacao", "baixa")),
-    ("seguranca", ("seguranca", "antivirus", "defender", "virus", "ameaca", "malware", "protecao")),
-    ("fps", ("fps", "jogo", "jogos", "jogar", "desempenho", "game", "quadros", "travar")),
-    ("internet", ("internet", "ping", "dns", "latencia", "rede", "wifi", "conexao", "vpn")),
-    ("limpeza", ("limpar", "limpeza", "lixo", "lixeira", "temporario", "temporarios", "cache")),
-    ("ram", ("ram", "memoria", "memory", "swap", "pagefile", "consumindo", "pesando", "pesado")),
-    ("disco", ("disco", "hd", "ssd", "armazenamento", "cheio", "cheia")),
-    ("processos", ("processo", "processos", "programa", "programas")),
+    ("nota", ("nota", "pontuacao", "score", "eixo", "eixos", "avaliacao", "baixa", "notas")),
+    ("seguranca", ("seguranca", "antivirus", "defender", "virus", "ameaca", "malware", "protecao", "hackeado", "invasao")),
+    ("fps", ("fps", "jogo", "jogos", "jogar", "desempenho", "game", "quadros", "ms")),
+    ("internet", ("internet", "ping", "dns", "latencia", "rede", "wifi", "conexao", "vpn", "download", "upload")),
+    ("limpeza", ("limpar", "limpeza", "lixo", "lixeira", "temporario", "temporarios", "cache", "espaco livre")),
+    ("ram", ("ram", "memoria", "memory", "swap", "pagefile", "consumindo", "pesando", "pesado", "pesada")),
+    ("disco", ("disco", "hd", "ssd", "armazenamento", "cheio", "cheia", "sem espaco")),
+    ("processos", ("processo", "processos", "programa", "programas", "background")),
+    ("lentidao", ("lento", "lenta", "lentidao", "travando", "trava", "engasgando", "engasga", "devagar", "demora", "lag")),
     ("ajuda", ("ajuda", "help", "como usar", "guia", "tutorial", "o que voce sabe", "o que voce faz", "comandos")),
 )
 
 
-def _assistant_intent(question: str) -> str | None:
-    best = None
-    best_hits = 0
+def _levenshtein(left: str, right: str, limit: int) -> int:
+    """Distância de edição limitada (devolve limit+1 quando passa do limite)."""
+    if abs(len(left) - len(right)) > limit:
+        return limit + 1
+    previous = list(range(len(right) + 1))
+    for i, char_left in enumerate(left, start=1):
+        current = [i]
+        best = i
+        for j, char_right in enumerate(right, start=1):
+            cost = 0 if char_left == char_right else 1
+            value = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            current.append(value)
+            best = min(best, value)
+        if best > limit:
+            return limit + 1
+        previous = current
+    return previous[-1]
+
+
+def _assistant_keyword_hit(keyword: str, question: str, words: list[str]) -> bool:
+    """Palavra-chave exata ou com typo leve (1-2 letras, conforme o tamanho)."""
+    if keyword in question:
+        return True
+    if len(keyword) < 5 or " " in keyword:
+        return False
+    limit = 1 if len(keyword) < 9 else 2
+    return any(
+        abs(len(word) - len(keyword)) <= limit
+        and _levenshtein(keyword, word, limit) <= limit
+        for word in words
+    )
+
+
+def _assistant_intents(question: str) -> list[tuple[str, int]]:
+    """Todas as intenções que casaram, da mais forte para a mais fraca."""
+    words = re.findall(r"[a-z0-9]+", question)
+    scored = []
     for intent, keywords in _ASSISTANT_INTENTS:
-        hits = sum(1 for keyword in keywords if keyword in question)
-        if hits > best_hits:
-            best, best_hits = intent, hits
-    return best
+        hits = sum(1 for keyword in keywords if _assistant_keyword_hit(keyword, question, words))
+        if hits:
+            scored.append((intent, hits))
+    scored.sort(key=lambda item: item[1], reverse=True)
+    return scored
+
+
+def _assistant_intent(question: str) -> str | None:
+    scored = _assistant_intents(question)
+    return scored[0][0] if scored else None
 
 
 def _assistant_trash_text(context: dict) -> str:
@@ -2197,6 +2238,38 @@ APP_GUIDE = (
         "keywords": ("jogos", "hydra"),
     },
     {
+        "key": "steam-fps",
+        "name": "Steam - estimativa de FPS",
+        "goto": "jogos",
+        "short": "Estima o FPS dos jogos da Steam pelas suas peças.",
+        "summary": (
+            "Na página Jogos, a plataforma Steam lista os jogos instalados (libraryfolders.vdf + "
+            "appmanifest) e, ao clicar num jogo, mostra uma ESTIMATIVA de FPS em 3 presets "
+            "(Baixo/Médio/Alto), calculada pelo hardware real e pelo benchmark interno. É estimativa, "
+            "não garantia - o FPS real pode ser medido com o Game Bar (Win+G)."
+        ),
+        "safe": "Abrir o jogo (steam://rungameid) e o Turbo são ações suas; a estimativa só lê.",
+        "admin": "Não exige administrador.",
+        "readonly": "A listagem e a estimativa são somente leitura.",
+        "keywords": ("steam", "estimativa de fps", "fps estimado"),
+    },
+    {
+        "key": "fps-capture",
+        "name": "Captura de FPS real",
+        "goto": "jogos",
+        "short": "Mede o FPS real do jogo com o PresentMon e um overlay.",
+        "summary": (
+            "O botão 'Jogar com FPS' inicia o jogo e mede o FPS real pelo PresentMon (ETW), sem injetar "
+            "nada no jogo. Um overlay sempre-no-topo mostra FPS, 1% low, CPU e RAM, e ao fechar o jogo o "
+            "resumo (média, 1% low, tempo) volta para o app. Se o PresentMon exigir administrador, use o "
+            "Game Bar (Win+G)."
+        ),
+        "safe": "A medição é passiva; o jogo é aberto por você.",
+        "admin": "A captura ETW do PresentMon pode exigir administrador.",
+        "readonly": "O overlay só mostra números.",
+        "keywords": ("fps real", "presentmon", "overlay", "captura de fps"),
+    },
+    {
         "key": "filmes",
         "name": "Filmes",
         "short": "Abre a busca de filmes no serviço escolhido (ou no Nuvio).",
@@ -2334,6 +2407,22 @@ APP_GUIDE = (
         "keywords": ("seguranca",),
     },
     {
+        "key": "certificado",
+        "name": "Certificado de integridade",
+        "goto": "seguranca",
+        "short": "SHA-256 do EXE em execução + resultado público no VirusTotal.",
+        "summary": (
+            "Na página Segurança, o Certificado de integridade mostra o arquivo em execução, a versão, "
+            "a data de build e o SHA-256 completo (copiável) do EXE, com link para o relatório público "
+            "no VirusTotal. Se houver chave de API salva, consulta o hash e mostra quantos mecanismos "
+            "acusaram. Não existe certificado oficial de limpeza - é um fingerprint honesto."
+        ),
+        "safe": "Copiar o hash e abrir o relatório são seguros.",
+        "admin": "Não exige administrador.",
+        "readonly": "Somente leitura.",
+        "keywords": ("certificado", "integridade", "hash", "sha", "fingerprint"),
+    },
+    {
         "key": "vpn",
         "name": "VPN",
         "short": "Mullvad e Open VPN (WARP) controlados de verdade + perfis do Windows.",
@@ -2412,6 +2501,22 @@ APP_GUIDE = (
         "keywords": ("configuracoes", "ajustes"),
     },
     {
+        "key": "update-check",
+        "name": "Verificar atualizações",
+        "goto": "configuracoes",
+        "short": "Compara o app com a última release do GitHub e baixa o novo EXE.",
+        "summary": (
+            "Em Configurações > Atualizações, o botão 'Verificar atualizações' consulta a API pública "
+            "do GitHub (com cache de 30 min), compara a tag com a versão atual e mostra as notas da "
+            "release. Se houver versão nova, dá para baixar o .exe em Downloads ou abrir a página da "
+            "release - o Open nunca substitui o EXE em execução sozinho."
+        ),
+        "safe": "Verificar e baixar são seguros; substituir o EXE é feito por você com o app fechado.",
+        "admin": "Não exige administrador.",
+        "readonly": "A verificação é somente leitura.",
+        "keywords": ("verificar atualizacoes", "atualizacoes do app", "github", "atualizar"),
+    },
+    {
         "key": "sobre",
         "name": "Sobre",
         "short": "Informações, segurança e versão do Open.",
@@ -2473,7 +2578,7 @@ def _assistant_reply_page(page: dict) -> tuple[str, list[dict]]:
         f"Leitura: {page['readonly']}",
     ]
     return "\n".join(lines), [
-        {"goto": page["key"], "label": f"Abrir {page['name']}"},
+        {"goto": page.get("goto") or page["key"], "label": f"Abrir {page['name']}"},
         {"prompt": "ajuda", "label": "Ver todas as páginas"},
     ]
 
@@ -2493,15 +2598,15 @@ def _assistant_reply_help() -> tuple[str, list[dict]]:
     ]
 
 
-def _assistant_reply_unknown() -> tuple[str, list[dict]]:
-    return (
-        "Só sei sobre o Open por enquanto - pergunte sobre uma página (ex.: 'o que é Debloat?') "
-        "ou digite ajuda para ver o guia completo.",
-        [
-            {"prompt": "ajuda", "label": "Ver o guia"},
-            {"prompt": "Por que minha nota está baixa?", "label": "Minha nota"},
-        ],
+def _assistant_reply_unknown(question: str = "") -> tuple[str, list[dict]]:
+    related = _assistant_related_questions(question)
+    text = (
+        "Só sei sobre o Open por enquanto - eu respondo sobre as páginas do app e sobre o estado "
+        "do seu PC (nota, RAM, disco, processos, limpeza, segurança, FPS, internet).\n"
+        "Pergunte sobre uma página (ex.: 'o que é Debloat?'), digite ajuda para o guia completo "
+        "ou tente uma destas:"
     )
+    return text, [{"prompt": item, "label": item} for item in related]
 
 
 def _assistant_reply_greeting() -> tuple[str, list[dict]]:
@@ -2515,6 +2620,165 @@ def _assistant_reply_greeting() -> tuple[str, list[dict]]:
     )
 
 
+def _assistant_reply_slow(context: dict) -> tuple[str, list[dict]]:
+    ram = context.get("ram") or {}
+    disks = context.get("disks") or []
+    processes = context.get("processes") or []
+    startup = context.get("startup") or {}
+    power = context.get("power") or {}
+    lines = ["Se o PC está lento, estes são os suspeitos medidos agora:"]
+    if ram:
+        lines.append(
+            f"• RAM: {format_percent(ram.get('percent') or 0)} em uso "
+            f"({format_bytes(ram.get('available') or 0)} livres)."
+        )
+    if disks:
+        worst = max(disks, key=lambda disk: disk.get("percent") or 0)
+        lines.append(
+            f"• Disco {worst.get('mountpoint')}: {format_percent(worst.get('percent') or 0)} em uso."
+        )
+    if processes:
+        top = ", ".join(
+            f"{item.get('name')} ({format_bytes(item.get('rss') or 0)})" for item in processes[:3]
+        )
+        lines.append(f"• Top processos por RAM: {top}.")
+    if startup.get("count") is not None:
+        lines.append(f"• Inicialização: {startup.get('count')} programa(s) abrindo com o Windows.")
+    if power.get("name"):
+        lines.append(f"• Energia: {power.get('name')}.")
+    lines.append(
+        "Ordem sugerida: liberar RAM, limpar temporários/lixeira, revisar a inicialização e conferir o disco."
+    )
+    return "\n".join(lines), [
+        {"action": "free_ram", "label": "Liberar RAM"},
+        {"action": "clean_temp", "label": "Limpar temporários"},
+        {"goto": "inicializacao", "label": "Revisar inicialização"},
+    ]
+
+
+# FAQ curta do app (respondida antes das páginas).
+_ASSISTANT_FAQ = (
+    {
+        "key": "laren",
+        "keywords": ("laren", "macaquinho", "quem e voce", "o que voce e"),
+        "text": (
+            "Eu sou o Laren, o macaquinho assistente do Open: leio os dados reais da sua máquina e "
+            "explico as páginas do app. Meu motor de regras roda no backend em Python e, se você "
+            "configurar o Ollama, posso usar um modelo local para perguntas livres."
+        ),
+        "suggestions": [{"prompt": "ajuda", "label": "Guia do app"}],
+    },
+    {
+        "key": "criador",
+        "keywords": ("quem criou", "criador", "autor", "fez o app", "davi"),
+        "text": (
+            "O Open foi criado por Davi Nunes Oliveira - ele fez o app para os amigos Vittor, Davi, "
+            "João e Luís. O projeto é o openoptimizer no GitHub."
+        ),
+        "suggestions": [{"prompt": "ajuda", "label": "Ver páginas"}],
+    },
+    {
+        "key": "atualizar",
+        "keywords": ("como atualizo", "atualizar o app", "atualizacao do app", "nova versao", "ultima versao"),
+        "text": (
+            "Para atualizar o Open: abra Configurações > Atualizações e clique em 'Verificar "
+            "atualizações'. Se houver versão nova, baixe com 'Baixar atualização', feche o app e "
+            "substitua o Open.exe pelo novo. A página da release no GitHub também tem o arquivo."
+        ),
+        "suggestions": [{"goto": "configuracoes", "label": "Abrir Configurações"}],
+    },
+    {
+        "key": "desinstalar",
+        "keywords": ("como desinstalo", "desinstalar", "remover o app", "desinstalacao"),
+        "text": (
+            "O Open é um executável portátil: feche o app e apague o Open.exe (e o atalho, se "
+            "houver). Seus dados ficam em %APPDATA%\\OtimizadorPC (settings.json e backups) - "
+            "apague essa pasta se quiser remover tudo. Nada é instalado em serviços."
+        ),
+        "suggestions": [],
+    },
+)
+
+
+def _assistant_faq_match(question: str) -> dict | None:
+    words = re.findall(r"[a-z0-9]+", question)
+    for item in _ASSISTANT_FAQ:
+        if any(_assistant_keyword_hit(keyword, question, words) for keyword in item["keywords"]):
+            return item
+    return None
+
+
+# Perguntas de continuação reaproveitam o tema da conversa recente.
+_ASSISTANT_FOLLOW_UPS = (
+    "por que",
+    "porque",
+    "como resolvo",
+    "como resolver",
+    "mostra mais",
+    "detalha",
+    "explica melhor",
+    "e agora",
+    "continua",
+    "mais detalhes",
+)
+
+
+def _assistant_follow_up(question: str, history: list[dict] | None) -> str | None:
+    if not history:
+        return None
+    if not any(cue in question for cue in _ASSISTANT_FOLLOW_UPS):
+        return None
+    for message in reversed(history[-6:]):
+        if str(message.get("role")) != "user":
+            continue
+        intent = _assistant_intent(_assistant_norm(message.get("text") or ""))
+        if intent and intent != "ajuda":
+            return intent
+    return None
+
+
+# Sugestões do fallback, por assunto detectado na pergunta.
+_ASSISTANT_RELATED = (
+    ("ram", ("ram", "memoria", "lento", "pesado"), "O que está pesando?"),
+    ("disco", ("disco", "espaco", "cheio", "armazenamento"), "Meu disco está cheio, e agora?"),
+    ("fps", ("jogo", "fps", "desempenho", "travar"), "Como melhorar FPS?"),
+    ("internet", ("internet", "ping", "dns", "rede", "wifi"), "Minha internet está lenta"),
+    ("nota", ("nota", "score", "pontuacao"), "Por que minha nota está baixa?"),
+    ("seguranca", ("virus", "antivirus", "defender", "seguranca"), "A segurança está em dia?"),
+    ("limpeza", ("limpar", "lixo", "lixeira", "temporario"), "O que dá para limpar agora?"),
+)
+_ASSISTANT_DEFAULT_SUGGESTIONS = (
+    "Por que minha nota está baixa?",
+    "O que está pesando?",
+    "Como melhorar FPS?",
+)
+
+
+def _assistant_related_questions(question: str) -> list[str]:
+    """3 perguntas relacionadas ao que o usuário mencionou (fallback)."""
+    picked: list[str] = []
+    for _key, words, suggestion in _ASSISTANT_RELATED:
+        if any(word in question for word in words) and suggestion not in picked:
+            picked.append(suggestion)
+    for suggestion in _ASSISTANT_DEFAULT_SUGGESTIONS:
+        if suggestion not in picked:
+            picked.append(suggestion)
+    return picked[:3]
+
+
+def _assistant_reply_composed(context: dict, intents: list[str]) -> tuple[str, list[dict]]:
+    parts: list[str] = []
+    suggestions: list[dict] = []
+    for intent in intents[:2]:
+        handler = _ASSISTANT_REPLIES.get(intent)
+        if handler is None:
+            continue
+        text, items = handler(context)
+        parts.append(text)
+        suggestions.extend(items)
+    return "\n\n".join(parts), suggestions
+
+
 _ASSISTANT_REPLIES = {
     "nota": _assistant_reply_score,
     "ram": _assistant_reply_ram,
@@ -2524,15 +2788,20 @@ _ASSISTANT_REPLIES = {
     "seguranca": _assistant_reply_security,
     "fps": _assistant_reply_fps,
     "internet": _assistant_reply_internet,
+    "lentidao": _assistant_reply_slow,
 }
 
 
-def assistant_answer(question: str, context: dict | None = None) -> dict:
-    """Resposta curta em pt-BR: base do app, dados reais e fallback.
+def assistant_answer(
+    question: str,
+    context: dict | None = None,
+    history: list[dict] | None = None,
+) -> dict:
+    """Resposta curta em pt-BR: FAQ, base do app, dados reais e fallback.
 
+    ``history`` são as últimas mensagens (role/text) para continuar o assunto.
     Devolve ``text``, ``intent``, ``source`` ("rules"), ``known`` e
-    ``suggestions`` (ações da interface: ``action``, ``goto`` ou ``prompt``).
-    Nunca executa nada.
+    ``suggestions`` (``action``, ``goto`` ou ``prompt``). Nunca executa nada.
     """
     context = context if isinstance(context, dict) else assistant_context()
     normalized = _assistant_norm(question)
@@ -2542,22 +2811,38 @@ def assistant_answer(question: str, context: dict | None = None) -> dict:
         text, suggestions = _assistant_reply_greeting()
         intent = "saudacao"
     else:
+        faq = _assistant_faq_match(normalized)
         page = _assistant_page_match(normalized)
-        data_intent = _assistant_intent(normalized)
+        scored = _assistant_intents(normalized)
+        data_intents = [name for name, _hits in scored if name != "ajuda"]
+        # "lentidão" é sintoma geral: só entra sozinho, senão o tema específico manda.
+        if "lentidao" in data_intents and len(data_intents) > 1:
+            data_intents.remove("lentidao")
         learning = any(cue in normalized for cue in _ASSISTANT_LEARNING_CUES)
-        if page is not None and (learning or data_intent is None or data_intent == "ajuda"):
+        if faq is not None:
+            text, suggestions = faq["text"], list(faq["suggestions"])
+            intent = f"faq:{faq['key']}"
+        elif page is not None and (learning or not scored or scored[0][0] == "ajuda"):
             text, suggestions = _assistant_reply_page(page)
             intent = f"pagina:{page['key']}"
-        elif data_intent == "ajuda":
+        elif len(data_intents) >= 2:
+            text, suggestions = _assistant_reply_composed(context, data_intents)
+            intent = "+".join(data_intents[:2])
+        elif data_intents:
+            text, suggestions = _ASSISTANT_REPLIES[data_intents[0]](context)
+            intent = data_intents[0]
+        elif scored and scored[0][0] == "ajuda":
             text, suggestions = _assistant_reply_help()
             intent = "ajuda"
-        elif data_intent is not None:
-            text, suggestions = _ASSISTANT_REPLIES[data_intent](context)
-            intent = data_intent
         else:
-            text, suggestions = _assistant_reply_unknown()
-            intent = None
-            known = False
+            continuation = _assistant_follow_up(normalized, history)
+            if continuation:
+                text, suggestions = _ASSISTANT_REPLIES[continuation](context)
+                intent = f"continuacao:{continuation}"
+            else:
+                text, suggestions = _assistant_reply_unknown(normalized)
+                intent = None
+                known = False
     seen: set[str] = set()
     unique: list[dict] = []
     for suggestion in suggestions:
@@ -7218,6 +7503,1060 @@ def open_movie_app(scheme: str) -> bool:
         return True
     except OSError:
         return False
+
+
+# ---------------------------------------------------------------------------
+# Steam: biblioteca instalada (somente leitura)
+# ---------------------------------------------------------------------------
+STEAM_ROOT_CANDIDATES = (
+    r"C:\Program Files (x86)\Steam",
+    r"C:\Program Files\Steam",
+)
+
+
+def steam_root() -> str | None:
+    """Pasta da Steam (caminhos padrão ou registro HKCU)."""
+    for candidate in STEAM_ROOT_CANDIDATES:
+        if os.path.isdir(candidate):
+            return candidate
+    try:
+        winreg = _winreg()
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", 0, winreg.KEY_READ
+        ) as key:
+            path = str(winreg.QueryValueEx(key, "SteamPath")[0] or "")
+        if path and os.path.isdir(path):
+            return path
+    except OSError:
+        pass
+    return None
+
+
+def _vdf_tokens(text: str):
+    for match in re.finditer(r'"((?:[^"\\]|\\.)*)"|([{}])', str(text or "")):
+        if match.group(2):
+            yield match.group(2)
+        else:
+            yield match.group(1).replace("\\\\", "\\")
+
+
+def _parse_vdf(text: str) -> dict:
+    """Parser mínimo de VDF (``"chave" "valor"`` e blocos ``{ }``)."""
+    root: dict = {}
+    stack = [root]
+    key = None
+    for token in _vdf_tokens(text):
+        if token == "{":
+            node: dict = {}
+            if key is not None:
+                stack[-1][key] = node
+            stack.append(node)
+            key = None
+        elif token == "}":
+            if len(stack) > 1:
+                stack.pop()
+            key = None
+        elif key is None:
+            key = token
+        else:
+            stack[-1][key] = token
+            key = None
+    return root
+
+
+def steam_libraries() -> list[str]:
+    """Todas as pastas de biblioteca declaradas em libraryfolders.vdf."""
+    root = steam_root()
+    if not root:
+        return []
+    folders = [root]
+    seen = {os.path.normcase(root)}
+    try:
+        text = Path(root, "steamapps", "libraryfolders.vdf").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        data = _parse_vdf(text)
+    except OSError:
+        data = {}
+    for entry in (data.get("libraryfolders") or {}).values():
+        if not isinstance(entry, dict):
+            continue
+        path = str(entry.get("path") or "")
+        if path and os.path.isdir(path) and os.path.normcase(path) not in seen:
+            seen.add(os.path.normcase(path))
+            folders.append(path)
+    return folders
+
+
+def steam_games(limit: int = 300) -> dict:
+    """Jogos instalados da Steam: nome, appid, tamanho, ícone e pasta."""
+    root = steam_root()
+    if not root:
+        return {"found": False, "games": [], "root": None, "error": None}
+    games: list[dict] = []
+    seen: set[str] = set()
+    errors: list[str] = []
+    for library in steam_libraries():
+        try:
+            manifests = sorted(Path(library, "steamapps").glob("appmanifest_*.acf"))
+        except OSError:
+            continue
+        for manifest in manifests:
+            try:
+                data = _parse_vdf(manifest.read_text(encoding="utf-8", errors="replace"))
+            except OSError as exc:
+                errors.append(str(exc))
+                continue
+            app = data.get("AppState") or {}
+            appid = str(app.get("appid") or "").strip()
+            name = str(app.get("name") or "").strip()
+            if not appid or not name or appid in seen:
+                continue
+            seen.add(appid)
+            try:
+                size = int(app.get("SizeOnDisk") or 0)
+            except (TypeError, ValueError):
+                size = 0
+            install_dir = str(app.get("installdir") or "").strip()
+            icon = os.path.join(root, "appcache", "librarycache", f"{appid}_icon.jpg")
+            games.append(
+                {
+                    "appid": appid,
+                    "name": name,
+                    "size": size,
+                    "icon": os.path.isfile(icon),
+                    "install_dir": os.path.join(library, "steamapps", "common", install_dir)
+                    if install_dir
+                    else "",
+                    "library": library,
+                }
+            )
+    games.sort(key=lambda item: item["name"].lower())
+    return {
+        "found": True,
+        "games": games[:limit],
+        "root": root,
+        "error": "; ".join(errors[:3]) or None,
+    }
+
+
+def steam_icon(appid: str) -> dict:
+    """Ícone do jogo como data URI (somente leitura, nada é baixado)."""
+    appid = str(appid or "").strip()
+    if not re.fullmatch(r"\d{1,10}", appid):
+        raise ValueError("AppID da Steam inválido.")
+    root = steam_root()
+    if not root:
+        return {"found": False, "data_uri": None}
+    path = os.path.join(root, "appcache", "librarycache", f"{appid}_icon.jpg")
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) > MB:
+            return {"found": False, "data_uri": None}
+        data = Path(path).read_bytes()
+    except OSError:
+        return {"found": False, "data_uri": None}
+    return {
+        "found": True,
+        "data_uri": "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii"),
+    }
+
+
+def steam_launch(appid: str) -> str:
+    """Abre o jogo na Steam (steam://rungameid/<appid>)."""
+    appid = str(appid or "").strip()
+    if not re.fullmatch(r"\d{1,10}", appid):
+        raise ValueError("AppID da Steam inválido.")
+    if not IS_WINDOWS:
+        raise OSError("Disponível apenas no Windows.")
+    os.startfile(f"steam://rungameid/{appid}")  # type: ignore[attr-defined]
+    return "Jogo enviado para a Steam."
+
+
+def steam_open_client() -> str:
+    if not IS_WINDOWS:
+        raise OSError("Disponível apenas no Windows.")
+    os.startfile("steam://open/main")  # type: ignore[attr-defined]
+    return "Steam aberta."
+
+
+# ---------------------------------------------------------------------------
+# Estimativa de FPS (ESTIMATIVA documentada - não é garantia)
+# ---------------------------------------------------------------------------
+# Modelo: fps = base[peso] x cpu x gpu x ram x preset
+# - base por peso (1 leve .. 5 muito pesada) representa um PC de referência;
+# - cpu = clamp(benchmark multi do app / 8.000.000, 0.4 .. 1.4);
+# - gpu = 1.0 dedicada, 0.5 integrada (Intel UHD etc.);
+# - ram = 1.0 com 16 GB+, 0.9 com 8 GB+, 0.8 abaixo de 8 GB;
+# - preset: Baixo 1.6, Médio 1.0, Alto 0.65 (qualidade gráfica).
+FPS_BASE_BY_WEIGHT = {1: 300, 2: 200, 3: 140, 4: 95, 5: 60}
+FPS_WEIGHT_LABELS = {1: "leve", 2: "média", 3: "média-pesada", 4: "pesada", 5: "muito pesada"}
+FPS_PRESETS = (("baixo", "Baixo", 1.6), ("medio", "Médio", 1.0), ("alto", "Alto", 0.65))
+FPS_GAME_WEIGHTS = {
+    730: (2, "CS2"),
+    570: (2, "Dota 2"),
+    271590: (4, "GTA V"),
+    1245620: (4, "Elden Ring"),
+    1091500: (5, "Cyberpunk 2077"),
+    1174180: (5, "Red Dead Redemption 2"),
+    1551360: (4, "Forza Horizon 5"),
+    105600: (1, "Terraria"),
+    413150: (1, "Stardew Valley"),
+    945360: (1, "Among Us"),
+    252950: (2, "Rocket League"),
+    1172470: (3, "Apex Legends"),
+    578080: (4, "PUBG"),
+    359550: (3, "Rainbow Six Siege"),
+    292030: (4, "The Witcher 3"),
+    990080: (5, "Hogwarts Legacy"),
+    1086940: (4, "Baldur's Gate 3"),
+    230410: (2, "Warframe"),
+    1966720: (1, "Lethal Company"),
+    2358720: (5, "Black Myth: Wukong"),
+}
+FPS_GAME_NAMES = {
+    "counter-strike 2": 2,
+    "cs2": 2,
+    "dota 2": 2,
+    "league of legends": 2,
+    "valorant": 2,
+    "grand theft auto v": 4,
+    "gta v": 4,
+    "fortnite": 3,
+    "minecraft": 2,
+    "roblox": 1,
+    "elden ring": 4,
+    "cyberpunk 2077": 5,
+    "red dead redemption 2": 5,
+    "forza horizon 5": 4,
+    "terraria": 1,
+    "stardew valley": 1,
+    "among us": 1,
+    "rocket league": 2,
+    "apex legends": 3,
+    "pubg": 4,
+    "rainbow six siege": 3,
+    "the witcher 3": 4,
+    "hogwarts legacy": 5,
+    "baldur's gate 3": 4,
+    "genshin impact": 3,
+    "warframe": 2,
+    "lethal company": 1,
+    "black myth": 5,
+}
+FPS_DISCLAIMER = (
+    "Estimativa baseada nas suas peças e no peso do jogo. O FPS real varia com o "
+    "jogo/configurações e pode ser medido com Win+G (Xbox Game Bar)."
+)
+
+
+def _fps_game_weight(game_name: str, appid: str | None = None) -> int | None:
+    try:
+        appid_number = int(str(appid or "0"))
+    except (TypeError, ValueError):
+        appid_number = 0
+    if appid_number and appid_number in FPS_GAME_WEIGHTS:
+        return FPS_GAME_WEIGHTS[appid_number][0]
+    normalized = _assistant_norm(game_name)
+    best = None
+    best_length = 0
+    for name, weight in FPS_GAME_NAMES.items():
+        if name in normalized and len(name) > best_length:
+            best = weight
+            best_length = len(name)
+    return best
+
+
+def pc_power_profile(hardware: dict | None = None, cpu_multi: float | None = None) -> dict:
+    """Poder do PC para a estimativa: hardware real + benchmark interno."""
+    hardware = hardware if isinstance(hardware, dict) else hardware_inventory()
+    if cpu_multi is None:
+        try:
+            cpu_multi = float(cpu_benchmark(0.5).get("multi") or 0)
+        except Exception:
+            cpu_multi = 0.0
+    memory = hardware.get("memory") or {}
+    ram_total = int(memory.get("total") or 0)
+    if not ram_total:
+        try:
+            ram_total = int(psutil.virtual_memory().total)
+        except Exception:
+            ram_total = 0
+    gpus = [gpu for gpu in hardware.get("gpus") or [] if gpu.get("name")]
+    dedicated = [gpu for gpu in gpus if not gpu.get("integrated")]
+    integrated = [gpu for gpu in gpus if gpu.get("integrated")]
+    gpu_name = (dedicated or integrated or [{}])[0].get("name") or "GPU desconhecida"
+    gpu_factor = 1.0 if dedicated else 0.5
+    ram_factor = 1.0 if ram_total >= 16 * 1024**3 else 0.9 if ram_total >= 8 * 1024**3 else 0.8
+    cpu_factor = max(0.4, min(1.4, (cpu_multi or 0) / 8_000_000))
+    penalties: list[str] = []
+    if not dedicated:
+        penalties.append("GPU integrada limita jogos pesados (estimativa reduzida).")
+    if ram_total < 16 * 1024**3:
+        penalties.append(
+            f"RAM de {format_bytes(ram_total)} abaixo do recomendado (16 GB) para jogos pesados."
+        )
+    if (cpu_multi or 0) < 6_000_000:
+        penalties.append("CPU modesta no benchmark interno do app.")
+    score = round(max(0.0, min(100.0, (cpu_factor * gpu_factor * ram_factor) / 1.4 * 100)))
+    return {
+        "cpu": (hardware.get("cpu") or {}).get("name"),
+        "gpu": gpu_name,
+        "integrated_gpu": not dedicated,
+        "ram_total": ram_total,
+        "cpu_multi": round(cpu_multi or 0),
+        "cpu_factor": round(cpu_factor, 3),
+        "gpu_factor": gpu_factor,
+        "ram_factor": ram_factor,
+        "score": score,
+        "penalties": penalties,
+        "error": hardware.get("error"),
+    }
+
+
+def estimate_game_fps(
+    game_name: str,
+    appid: str | None = None,
+    power: dict | None = None,
+    weight: int | None = None,
+) -> dict:
+    """Estimativa de FPS em 3 presets (não é garantia de nada)."""
+    power = power if isinstance(power, dict) else pc_power_profile()
+    if weight in (1, 2, 3, 4, 5):
+        chosen = int(weight)
+    else:
+        chosen = _fps_game_weight(game_name, appid)
+    cpu_factor = float(power.get("cpu_factor") or 0.7)
+    gpu_factor = float(power.get("gpu_factor") or 0.7)
+    ram_factor = float(power.get("ram_factor") or 0.9)
+    if chosen is None:
+        return {
+            "ok": False,
+            "known": False,
+            "game": game_name,
+            "appid": appid,
+            "message": "Sem dados para este jogo - rode o benchmark do seu PC e informe o peso.",
+            "presets": [],
+            "power": power,
+            "disclaimer": FPS_DISCLAIMER,
+        }
+    base = FPS_BASE_BY_WEIGHT[chosen]
+    presets = []
+    for key, label, scale in FPS_PRESETS:
+        point = base * cpu_factor * gpu_factor * ram_factor * scale
+        low = max(1, round(point * 0.85))
+        high = max(low + 1, round(point * 1.15))
+        presets.append(
+            {
+                "key": key,
+                "label": label,
+                "fps": round(point),
+                "low": low,
+                "high": high,
+                "tone": "red" if point < 30 else "amber" if point < 60 else "green",
+            }
+        )
+    return {
+        "ok": True,
+        "known": True,
+        "game": game_name,
+        "appid": appid,
+        "weight": chosen,
+        "weight_label": FPS_WEIGHT_LABELS.get(chosen),
+        "presets": presets,
+        "power": power,
+        "notes": list(power.get("penalties") or []),
+        "disclaimer": FPS_DISCLAIMER,
+    }
+
+
+# ---------------------------------------------------------------------------
+# FPS real do jogo (PresentMon CLI + overlay)
+# ---------------------------------------------------------------------------
+GAME_FPS_MAX_MINUTES = 60
+GAME_PROCESS_TIMEOUT = 60.0
+
+
+def presentmon_path() -> str | None:
+    """Localiza o CLI do PresentMon (Intel) instalado."""
+    for name in ("presentmon.exe", "PresentMon.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    roots: list[str] = []
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        roots.append(os.path.join(local, "Microsoft", "WinGet", "Packages"))
+        roots.append(os.path.join(local, "Microsoft", "WinGet", "Links"))
+    for key in ("ProgramFiles", "ProgramFiles(x86)"):
+        value = os.environ.get(key)
+        if value:
+            roots.append(value)
+    candidates: list[str] = []
+    for base in (
+        os.path.join(os.environ.get("ProgramFiles", ""), "Intel", "PresentMon"),
+        os.path.join(os.environ.get("ProgramFiles", ""), "PresentMon"),
+        os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Intel", "PresentMon"),
+    ):
+        if base and os.path.isdir(base):
+            for path in Path(base).rglob("*.exe"):
+                if "presentmon" in path.name.lower():
+                    candidates.append(str(path))
+    for root in roots:
+        try:
+            if not os.path.isdir(root):
+                continue
+            for entry in os.scandir(root):
+                if "presentmon" not in entry.name.lower():
+                    continue
+                if entry.is_file() and entry.name.lower().endswith(".exe"):
+                    candidates.append(entry.path)
+                elif entry.is_dir(follow_symlinks=False):
+                    for path in Path(entry.path).rglob("*.exe"):
+                        if "presentmon" in path.name.lower():
+                            candidates.append(str(path))
+        except OSError:
+            continue
+    def rank(path: str) -> tuple:
+        name = os.path.basename(path).lower()
+        ambiguous = any(token in name for token in ("ui", "service", "bootstrap", "installer", "updater"))
+        versioned = bool(re.search(r"presentmon-\d", name))
+        return (ambiguous, not versioned, len(path))
+
+    for candidate in sorted(candidates, key=rank):
+        name = os.path.basename(candidate).lower()
+        if any(token in name for token in ("ui", "service", "bootstrap", "installer", "updater")):
+            continue
+        return candidate
+    return None
+
+
+def presentmon_status() -> dict:
+    path = presentmon_path()
+    return {
+        "installed": bool(path),
+        "path": path,
+        "admin": is_admin(),
+        "install_hint": (
+            "winget install --id Intel.PresentMon -e "
+            "--accept-source-agreements --accept-package-agreements"
+        ),
+        "fallback": "Se o PresentMon exigir administrador, use o contador do Xbox Game Bar (Win+G).",
+    }
+
+
+def parse_presentmon_csv(text: str) -> dict:
+    """FPS médio, 1% low, máx e amostras por segundo do CSV do PresentMon."""
+    lines = [line for line in str(text or "").splitlines() if line.strip()]
+    empty = {
+        "ok": False,
+        "error": "CSV vazio",
+        "frames": 0,
+        "seconds": 0.0,
+        "avg_fps": None,
+        "low1_fps": None,
+        "max_fps": None,
+        "samples": [],
+    }
+    if not lines:
+        return empty
+    header = [column.strip() for column in lines[0].split(",")]
+    time_column = None
+    for candidate in ("MsBetweenPresents", "FrameTime", "MsBetweenDisplayChange"):
+        if candidate in header:
+            time_column = header.index(candidate)
+            break
+    if time_column is None:
+        return {**empty, "error": "Coluna de tempo não encontrada"}
+    frame_times: list[float] = []
+    for line in lines[1:]:
+        parts = line.split(",")
+        if len(parts) <= time_column:
+            continue
+        try:
+            value = float(parts[time_column])
+        except ValueError:
+            continue
+        if value > 0:
+            frame_times.append(value)
+    if not frame_times:
+        return {**empty, "error": "Nenhuma amostra válida"}
+    total = sum(frame_times)
+    avg_fps = 1000.0 * len(frame_times) / total
+    worst_count = max(1, round(len(frame_times) * 0.01))
+    worst = sorted(frame_times, reverse=True)[:worst_count]
+    low1_fps = 1000.0 * len(worst) / sum(worst)
+    samples = []
+    elapsed = 0.0
+    bucket_start = 0.0
+    bucket_frames = 0
+    for value in frame_times:
+        elapsed += value
+        bucket_frames += 1
+        if elapsed - bucket_start >= 1000.0:
+            samples.append(
+                {
+                    "second": len(samples),
+                    "fps": round(bucket_frames * 1000.0 / (elapsed - bucket_start), 1),
+                }
+            )
+            bucket_frames = 0
+            bucket_start = elapsed
+    if bucket_frames and elapsed > bucket_start:
+        samples.append(
+            {"second": len(samples), "fps": round(bucket_frames * 1000.0 / (elapsed - bucket_start), 1)}
+        )
+    max_fps = max(sample["fps"] for sample in samples) if samples else round(avg_fps, 1)
+    return {
+        "ok": True,
+        "error": None,
+        "frames": len(frame_times),
+        "seconds": round(total / 1000.0, 1),
+        "avg_fps": round(avg_fps, 1),
+        "low1_fps": round(low1_fps, 1),
+        "max_fps": max_fps,
+        "samples": samples,
+    }
+
+
+_GAME_FPS_LOCK = threading.Lock()
+_GAME_FPS: dict = {
+    "running": False,
+    "game": None,
+    "process": None,
+    "pid": None,
+    "csv": None,
+    "started": 0.0,
+    "fps": None,
+    "low1": None,
+    "max": None,
+    "frames": 0,
+    "error": None,
+    "summary": None,
+    "stop": None,
+}
+
+
+def _game_fps_snapshot() -> dict:
+    with _GAME_FPS_LOCK:
+        data = {
+            key: _GAME_FPS[key]
+            for key in (
+                "running",
+                "game",
+                "process",
+                "pid",
+                "fps",
+                "low1",
+                "max",
+                "frames",
+                "error",
+                "summary",
+                "started",
+            )
+        }
+    data["elapsed"] = int(time.time() - data["started"]) if data["running"] else 0
+    data["started"] = None
+    return data
+
+
+def game_fps_status() -> dict:
+    return _game_fps_snapshot()
+
+
+def _find_new_game_process(
+    before_pids: set[int],
+    install_dir: str,
+    exe_name: str,
+    timeout: float,
+    stop_event: threading.Event,
+):
+    """Procura o processo do jogo recém-iniciado (até `timeout` segundos)."""
+    install_real = os.path.normcase(os.path.realpath(install_dir)) if install_dir else ""
+    deadline = time.time() + timeout
+    while time.time() < deadline and not stop_event.is_set():
+        newest = None
+        for proc in psutil.process_iter(["pid", "name", "exe", "create_time"]):
+            try:
+                info = proc.info
+                pid = int(info["pid"])
+                if pid in before_pids:
+                    continue
+                exe = info.get("exe") or ""
+                name = (info.get("name") or "").lower()
+                if exe_name and name != exe_name.lower():
+                    continue
+                if install_real and exe and not _path_inside(
+                    install_real, os.path.normcase(os.path.realpath(exe))
+                ):
+                    continue
+                created = float(info.get("create_time") or 0)
+                if newest is None or created > newest[0]:
+                    newest = (created, proc)
+            except (psutil.Error, KeyError, TypeError, ValueError):
+                continue
+        if newest is not None:
+            return newest[1]
+        time.sleep(1.0)
+    return None
+
+
+def _game_overlay_thread(stop_event: threading.Event) -> None:
+    """Overlay pequeno sempre-no-topo com FPS, 1% low, CPU e RAM."""
+    try:
+        import tkinter as tk
+    except Exception:
+        return
+    root = None
+    try:
+        root = tk.Tk()
+        root.overrideredirect(True)
+        root.attributes("-topmost", True)
+        root.attributes("-alpha", 0.9)
+        width, height = 250, 50
+        x = root.winfo_screenwidth() - width - 24
+        root.geometry(f"{width}x{height}+{x}+18")
+        frame = tk.Frame(root, bg="#0b0e14", highlightthickness=1, highlightbackground="#2a3348")
+        frame.pack(fill="both", expand=True)
+        label = tk.Label(
+            frame,
+            text="FPS: –",
+            fg="#e8edf6",
+            bg="#0b0e14",
+            font=("Consolas", 9),
+            justify="left",
+            anchor="w",
+        )
+        label.place(x=10, y=13)
+        close = tk.Label(
+            frame, text="×", fg="#8b95a7", bg="#0b0e14", font=("Segoe UI", 10, "bold"), cursor="hand2"
+        )
+        close.place(x=width - 22, y=3)
+        close.bind("<Button-1>", lambda _event: stop_event.set())
+
+        def tick() -> None:
+            if stop_event.is_set():
+                root.destroy()
+                return
+            with _GAME_FPS_LOCK:
+                fps = _GAME_FPS.get("fps")
+                low1 = _GAME_FPS.get("low1")
+            cpu = psutil.cpu_percent(interval=None)
+            ram = psutil.virtual_memory().percent
+            label.config(
+                text=(
+                    f"FPS: {fps if fps is not None else '–'} | 1% low: {low1 if low1 is not None else '–'}\n"
+                    f"CPU {cpu:.0f}% | RAM {ram:.0f}%"
+                )
+            )
+            root.after(1000, tick)
+
+        tick()
+        root.mainloop()
+    except Exception:
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+
+def _game_fps_monitor(
+    name: str,
+    executable: str,
+    install_dir: str,
+    before_pids: set[int],
+    stop_event: threading.Event,
+) -> None:
+    presentmon = None
+    csv_path = os.path.join(
+        tempfile.gettempdir(), f"open-fps-{os.getpid()}-{int(time.time())}.csv"
+    )
+    try:
+        exe_name = os.path.basename(executable) if executable else ""
+        process = _find_new_game_process(
+            before_pids, install_dir, exe_name, GAME_PROCESS_TIMEOUT, stop_event
+        )
+        if process is None:
+            with _GAME_FPS_LOCK:
+                _GAME_FPS["error"] = (
+                    "Processo do jogo não encontrado (timeout de 60 s). "
+                    "Abra o jogo manualmente e tente de novo."
+                )
+            return
+        with _GAME_FPS_LOCK:
+            _GAME_FPS.update(
+                {"process": process.name(), "pid": process.pid, "csv": csv_path}
+            )
+        presentmon_exe = presentmon_path()
+        if not presentmon_exe:
+            with _GAME_FPS_LOCK:
+                _GAME_FPS["error"] = "PresentMon não instalado."
+            return
+        arguments = [
+            presentmon_exe,
+            "--process_id",
+            str(process.pid),
+            "--output_file",
+            csv_path,
+            "--no_console_stats",
+            "--terminate_on_proc_exit",
+            "--stop_existing_session",
+        ]
+        presentmon = subprocess.Popen(
+            arguments,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            creationflags=_CREATE_NO_WINDOW,
+        )
+        threading.Thread(
+            target=_game_overlay_thread, args=(stop_event,), daemon=True, name="game-fps-overlay"
+        ).start()
+        max_seconds = GAME_FPS_MAX_MINUTES * 60
+        while not stop_event.is_set():
+            if time.time() - _GAME_FPS["started"] > max_seconds:
+                break
+            if not process.is_running():
+                break
+            try:
+                with open(csv_path, "r", encoding="utf-8", errors="replace") as handle:
+                    parsed = parse_presentmon_csv(handle.read())
+            except OSError:
+                parsed = {"ok": False}
+            if parsed.get("ok"):
+                with _GAME_FPS_LOCK:
+                    _GAME_FPS.update(
+                        {
+                            "fps": parsed["avg_fps"],
+                            "low1": parsed["low1_fps"],
+                            "max": parsed["max_fps"],
+                            "frames": parsed["frames"],
+                        }
+                    )
+            if presentmon.poll() is not None:
+                break
+            time.sleep(1.0)
+        stop_event.set()
+        if presentmon.poll() is None:
+            presentmon.terminate()
+            try:
+                presentmon.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                presentmon.kill()
+        try:
+            with open(csv_path, "r", encoding="utf-8", errors="replace") as handle:
+                parsed = parse_presentmon_csv(handle.read())
+        except OSError:
+            parsed = {"ok": False}
+        stderr = _decode_output(presentmon.stderr.read()).strip() if presentmon.stderr else ""
+        error = "" if parsed.get("ok") else (parsed.get("error") or "Sem amostras de FPS.")
+        if stderr and not parsed.get("ok"):
+            lowered = stderr.lower()
+            error = stderr[:180]
+            if any(token in lowered for token in ("admin", "elevat", "access", "denied")):
+                error += " - o PresentMon pode exigir administrador; use o Game Bar (Win+G)."
+        summary = {
+            "ok": bool(parsed.get("ok")),
+            "game": name,
+            "avg_fps": parsed.get("avg_fps"),
+            "low1_fps": parsed.get("low1_fps"),
+            "max_fps": parsed.get("max_fps"),
+            "frames": parsed.get("frames"),
+            "seconds": parsed.get("seconds"),
+            "error": error or None,
+        }
+        with _GAME_FPS_LOCK:
+            _GAME_FPS["summary"] = summary
+            if not summary["ok"] and not _GAME_FPS["error"]:
+                _GAME_FPS["error"] = summary["error"]
+    except Exception as exc:
+        with _GAME_FPS_LOCK:
+            _GAME_FPS["error"] = str(exc)[:200]
+    finally:
+        if presentmon is not None and presentmon.poll() is None:
+            try:
+                presentmon.kill()
+            except OSError:
+                pass
+        try:
+            if os.path.isfile(csv_path):
+                os.remove(csv_path)
+        except OSError:
+            pass
+        with _GAME_FPS_LOCK:
+            _GAME_FPS["running"] = False
+            _GAME_FPS["stop"] = None
+
+
+def start_game_fps(game: dict) -> dict:
+    """Inicia o jogo e captura o FPS real com o PresentMon (ETW).
+
+    ``game`` = {platform: "steam"|"hydra", name, appid, executable, install_dir}.
+    """
+    if not IS_WINDOWS:
+        return {"ok": False, "message": "Disponível apenas no Windows."}
+    status = presentmon_status()
+    if not status["installed"]:
+        return {
+            "ok": False,
+            "needs_presentmon": True,
+            "message": "PresentMon não instalado. Instale com: " + status["install_hint"],
+        }
+    with _GAME_FPS_LOCK:
+        if _GAME_FPS["running"]:
+            return {"ok": False, "message": "Já existe uma captura de FPS em andamento."}
+    platform = str(game.get("platform") or "steam").lower()
+    name = str(game.get("name") or "").strip() or "jogo"
+    appid = str(game.get("appid") or "").strip()
+    executable = str(game.get("executable") or "").strip()
+    install_dir = str(game.get("install_dir") or "").strip()
+    if platform == "hydra" and not executable:
+        return {"ok": False, "message": "O executável deste jogo do Hydra não é conhecido."}
+    if platform == "steam" and not re.fullmatch(r"\d{1,10}", appid):
+        return {"ok": False, "message": "AppID da Steam inválido."}
+    before = {proc.pid for proc in psutil.process_iter(["pid"])}
+    stop_event = threading.Event()
+    with _GAME_FPS_LOCK:
+        _GAME_FPS.update(
+            {
+                "running": True,
+                "game": name,
+                "process": None,
+                "pid": None,
+                "csv": None,
+                "started": time.time(),
+                "fps": None,
+                "low1": None,
+                "max": None,
+                "frames": 0,
+                "error": None,
+                "summary": None,
+                "stop": stop_event,
+            }
+        )
+    try:
+        if platform == "steam":
+            os.startfile(f"steam://rungameid/{appid}")  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(
+                [executable],
+                cwd=os.path.dirname(executable) or None,
+                stdin=subprocess.DEVNULL,
+            )
+    except OSError as exc:
+        with _GAME_FPS_LOCK:
+            _GAME_FPS.update({"running": False, "stop": None, "error": f"Não foi possível abrir o jogo: {exc}"})
+        return {"ok": False, "message": f"Não foi possível abrir o jogo: {exc}"}
+    threading.Thread(
+        target=_game_fps_monitor,
+        args=(name, executable, install_dir, before, stop_event),
+        daemon=True,
+        name="game-fps",
+    ).start()
+    return {
+        "ok": True,
+        "message": f"'{name}' iniciado; procurando o processo (até 60 s)…",
+        "status": _game_fps_snapshot(),
+    }
+
+
+def stop_game_fps() -> dict:
+    with _GAME_FPS_LOCK:
+        stop_event = _GAME_FPS.get("stop")
+        running = _GAME_FPS["running"]
+    if stop_event is not None:
+        stop_event.set()
+    return {
+        "ok": True,
+        "message": "Captura encerrada." if running else "Nenhuma captura em andamento.",
+        "status": _game_fps_snapshot(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Atualizações do app (GitHub Releases, sem chave)
+# ---------------------------------------------------------------------------
+UPDATES_API_URL = "https://api.github.com/repos/davsteam14re-code/openoptimizer/releases/latest"
+UPDATES_USER_AGENT = "Open-Optimizer-Updater"
+UPDATES_CHECK_TTL = 30 * 60  # segundos
+_UPDATE_DOWNLOAD: dict = {"read": 0, "total": 0, "running": False, "path": None}
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    numbers = re.findall(r"\d+", str(version or ""))
+    return tuple(int(number) for number in numbers[:4]) or (0,)
+
+
+def compare_versions(current: str, latest: str) -> int:
+    """-1 se a atual é menor, 0 se igual, 1 se a atual é maior."""
+    left = _version_tuple(current)
+    right = _version_tuple(latest)
+    length = max(len(left), len(right))
+    left += (0,) * (length - len(left))
+    right += (0,) * (length - len(right))
+    return (left > right) - (left < right)
+
+
+def parse_release_response(data: dict) -> dict:
+    """Normaliza a resposta pública da API de releases do GitHub."""
+    data = data if isinstance(data, dict) else {}
+    tag = str(data.get("tag_name") or "").strip()
+    assets = []
+    for asset in data.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "")
+        url = str(asset.get("browser_download_url") or "")
+        if name and url:
+            try:
+                size = int(asset.get("size") or 0)
+            except (TypeError, ValueError):
+                size = 0
+            assets.append({"name": name, "url": url, "size": size})
+    exe_asset = next(
+        (asset for asset in assets if asset["name"].lower().endswith(".exe")), None
+    )
+    return {
+        "tag": tag,
+        "version": tag.lstrip("vV"),
+        "name": str(data.get("name") or tag),
+        "published_at": str(data.get("published_at") or ""),
+        "body": str(data.get("body") or "")[:4000],
+        "html_url": str(data.get("html_url") or ""),
+        "assets": assets,
+        "exe_asset": exe_asset,
+    }
+
+
+def check_updates(current_version: str, force: bool = False) -> dict:
+    """Consulta a última release no GitHub (cache de 30 min em settings.json)."""
+    stored = load_settings()
+    last_check = str(stored.get("update_last_check") or "")
+    if not force and last_check:
+        try:
+            checked = datetime.fromisoformat(last_check)
+            if (datetime.now() - checked).total_seconds() < UPDATES_CHECK_TTL:
+                latest = str(stored.get("update_last_tag") or "")
+                return {
+                    "ok": True,
+                    "cached": True,
+                    "checked_at": last_check,
+                    "current": current_version,
+                    "tag": latest,
+                    "version": latest.lstrip("vV"),
+                    "name": stored.get("update_last_name") or latest,
+                    "body": stored.get("update_last_body") or "",
+                    "published_at": stored.get("update_last_date") or "",
+                    "html_url": stored.get("update_last_url") or "",
+                    "exe_url": stored.get("update_last_exe") or "",
+                    "exe_name": stored.get("update_last_exe_name") or "",
+                    "update_available": compare_versions(current_version, latest) < 0,
+                }
+        except ValueError:
+            pass
+    request = urllib.request.Request(
+        UPDATES_API_URL,
+        headers={"User-Agent": UPDATES_USER_AGENT, "Accept": "application/vnd.github+json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace") or "{}")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 403:
+            message = "Limite de consultas do GitHub atingido (403). Tente novamente mais tarde."
+        elif exc.code == 404:
+            message = "Nenhuma release pública encontrada no GitHub (404)."
+        else:
+            message = f"O GitHub respondeu HTTP {exc.code}."
+        return {"ok": False, "message": message, "current": current_version}
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return {
+            "ok": False,
+            "message": f"Não foi possível consultar o GitHub ({exc}).",
+            "current": current_version,
+        }
+    release = parse_release_response(payload)
+    now = datetime.now().isoformat(timespec="seconds")
+    exe_asset = release["exe_asset"] or {}
+    save_settings(
+        {
+            "update_last_check": now,
+            "update_last_tag": release["tag"],
+            "update_last_name": release["name"],
+            "update_last_body": release["body"],
+            "update_last_date": release["published_at"],
+            "update_last_url": release["html_url"],
+            "update_last_exe": exe_asset.get("url") or "",
+            "update_last_exe_name": exe_asset.get("name") or "",
+        }
+    )
+    return {
+        "ok": True,
+        "cached": False,
+        "checked_at": now,
+        "current": current_version,
+        "tag": release["tag"],
+        "version": release["version"],
+        "name": release["name"],
+        "body": release["body"],
+        "published_at": release["published_at"],
+        "html_url": release["html_url"],
+        "exe_url": exe_asset.get("url") or "",
+        "exe_name": exe_asset.get("name") or "",
+        "update_available": compare_versions(current_version, release["tag"]) < 0,
+    }
+
+
+def update_download_progress() -> dict:
+    return dict(_UPDATE_DOWNLOAD)
+
+
+def download_update(target_dir: str | None = None) -> dict:
+    """Baixa o .exe da última release; NUNCA substitui o EXE em execução."""
+    stored = load_settings()
+    url = str(stored.get("update_last_exe") or "")
+    name = str(stored.get("update_last_exe_name") or "Open-novo.exe")
+    if not url.startswith("https://"):
+        return {
+            "ok": False,
+            "message": "Verifique as atualizações antes (nenhum download disponível).",
+        }
+    folder = (
+        Path(target_dir)
+        if target_dir
+        else Path(os.environ.get("USERPROFILE") or str(Path.home())) / "Downloads"
+    )
+    folder.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(r"[^0-9A-Za-z._-]+", "-", os.path.basename(name)) or "Open-novo.exe"
+    target = folder / safe_name
+    _UPDATE_DOWNLOAD.update({"read": 0, "total": 0, "running": True, "path": str(target)})
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": UPDATES_USER_AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response, open(target, "wb") as handle:
+            total = int(response.headers.get("Content-Length") or 0)
+            _UPDATE_DOWNLOAD["total"] = total
+            read = 0
+            for chunk in iter(lambda: response.read(256 * 1024), b""):
+                handle.write(chunk)
+                read += len(chunk)
+                _UPDATE_DOWNLOAD["read"] = read
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        return {"ok": False, "message": f"Download falhou: {exc}"}
+    finally:
+        _UPDATE_DOWNLOAD["running"] = False
+        _UPDATE_DOWNLOAD["path"] = str(target) if target.exists() else None
+    return {
+        "ok": True,
+        "path": str(target),
+        "bytes": read,
+        "message": (
+            f"Atualização baixada em {target}. Feche o app e substitua o Open.exe pelo novo."
+        ),
+    }
 
 
 def find_nuvio_executable() -> str | None:

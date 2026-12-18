@@ -2193,3 +2193,64 @@ body.hide-ping [data-card="ping"] { display: none; }
 .walking-mascot.dragging svg { transform: scale(1.12); filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.55)); }
 .walking-mascot.dragging .mascot-step { animation-play-state: paused; }
 .walking-mascot.no-transition { transition: none; }
+
+/* Jogos: plataformas, estimativa de FPS e captura real */
+.platform-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.platform-tabs .tab { border: none; background: none; padding: 5px 12px; border-radius: 999px; font-size: 11.5px; }
+.platform-tabs .tab.active { background: var(--accent-soft); color: var(--text); }
+
+.platform-only { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+
+.fps-preset {
+  display: grid;
+  grid-template-columns: 70px 110px 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.fps-preset-label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.fps-preset-range { font-size: 13px; }
+.fps-bar { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.fps-fill { height: 100%; border-radius: 999px; transition: width 0.3s; }
+.fps-fill.green { background: linear-gradient(90deg, #16a34a, #22c55e); }
+.fps-fill.amber { background: linear-gradient(90deg, #b45309, #eab308); }
+.fps-fill.red { background: linear-gradient(90deg, #9f1239, #ef4444); }
+
+.update-notes .disk { margin-top: 8px; }
+
+/* Correção do layout dos cards de jogo: botões não vazam do card */
+.games-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+
+.game-card { overflow: hidden; height: auto; padding: 12px; }
+
+.game-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.game-actions .btn {
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-actions .btn .btn-label { overflow: hidden; text-overflow: ellipsis; }

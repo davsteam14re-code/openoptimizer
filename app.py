@@ -1296,8 +1296,8 @@ class API:
             }
         )
 
-    def assistant_ask(self, question) -> dict:
-        """Resposta do Laren: base do app -> dados reais -> Ollama -> fallback."""
+    def assistant_ask(self, question, history=None) -> dict:
+        """Resposta do Laren: FAQ/base -> dados reais -> Ollama -> fallback."""
         text = str(question or "").strip()[:1000]
         if not text:
             return {"ok": False, "text": "Escreva uma pergunta primeiro.", "source": "rules"}
@@ -1305,7 +1305,9 @@ class API:
             return {"ok": False, "text": "Aguarde: a resposta anterior ainda está em andamento.", "source": "rules"}
         try:
             context = self._assistant_context()
-            rules = backend.assistant_answer(text, context)
+            rules = backend.assistant_answer(
+                text, context, history if isinstance(history, list) else None
+            )
             if rules.get("known"):
                 return {"ok": True, **rules}
             saved = backend.load_settings()
@@ -1517,6 +1519,91 @@ class API:
         plan["message"] = " ".join(messages)
         self._add_log("INFO", f"Nuvio: {plan['message']}")
         return plan
+
+    # -- Steam, estimativa de FPS e captura real ---------------------------
+    def steam_games(self) -> dict:
+        return self._cache.get_sync("steam-games", 60.0, backend.steam_games)
+
+    def steam_icon(self, appid) -> dict:
+        return self._cache.get_sync(
+            f"steam-icon:{appid}", 600.0, lambda: backend.steam_icon(appid)
+        )
+
+    def steam_play(self, appid) -> dict:
+        try:
+            return {"ok": True, "message": backend.steam_launch(appid)}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def steam_open_client(self) -> dict:
+        try:
+            return {"ok": True, "message": backend.steam_open_client()}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def steam_fps_estimate(self, appid, name, weight=None) -> dict:
+        """Estimativa de FPS (não é garantia) para um jogo."""
+        try:
+            chosen = int(weight) if weight not in (None, "", "auto") else None
+        except (TypeError, ValueError):
+            chosen = None
+        if chosen not in (None, 1, 2, 3, 4, 5):
+            chosen = None
+        power = self._cache.get_sync("pc-power", 300.0, backend.pc_power_profile)
+        if isinstance(power, dict) and power.get("error") and not power.get("cpu_factor"):
+            power = None
+        return backend.estimate_game_fps(
+            str(name or ""),
+            str(appid or "") or None,
+            power if isinstance(power, dict) else None,
+            weight=chosen,
+        )
+
+    def presentmon_status(self) -> dict:
+        return backend.presentmon_status()
+
+    def game_fps_start(self, game) -> dict:
+        if not isinstance(game, dict):
+            return {"ok": False, "message": "Dados do jogo inválidos."}
+        result = backend.start_game_fps(game)
+        self._add_log("INFO" if result.get("ok") else "AVISO", result.get("message", ""))
+        return result
+
+    def game_fps_stop(self) -> dict:
+        return backend.stop_game_fps()
+
+    def game_fps_status(self) -> dict:
+        return backend.game_fps_status()
+
+    # -- Atualizações do app -----------------------------------------------
+    def check_updates(self, force=False) -> dict:
+        """Compara a versão atual com a última release pública do GitHub."""
+        return backend.check_updates(APP_VERSION, force=bool(force))
+
+    def download_update(self) -> dict:
+        if not self._begin_action("update_download"):
+            return {"ok": False, "message": "Já existe um download em andamento."}
+        try:
+            result = backend.download_update()
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            return {"ok": False, "message": f"Falha no download: {exc}"}
+        finally:
+            self._end_action("update_download")
+
+    def update_download_progress(self) -> dict:
+        return backend.update_download_progress()
+
+    def open_release_page(self) -> dict:
+        url = backend.load_settings().get("update_last_url") or ""
+        if not url:
+            return {"ok": False, "message": "Verifique as atualizações antes."}
+        try:
+            backend.open_uri(url)
+            return {"ok": True, "message": "Página da release aberta no navegador."}
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
 
     # -- Melhoria ------------------------------------------------------------
     def improvement_info(self, force: bool = False) -> dict:
@@ -2173,6 +2260,27 @@ def run_selftest() -> int:
             print("  ERRO: pergunta fora da base não foi marcada como desconhecida")
         else:
             print(f"  fora da base -> {unknown['text'][:70]}")
+        history = [
+            {"role": "user", "text": "Por que minha nota está baixa?"},
+            {"role": "bot", "text": "Sua nota agora é 43/100..."},
+        ]
+        improved = (
+            ("minha memori ta alta", None, "ram"),
+            ("meu pc ta travando", None, "lentidao"),
+            ("ram e disco", None, "ram+disco"),
+            ("por que?", history, "continuacao:nota"),
+            ("quem criou o app?", None, "faq:criador"),
+            ("como atualizo o app?", None, "faq:atualizar"),
+            ("o que é o Laren?", None, "faq:laren"),
+            ("o que é a página Filmes?", None, "pagina:filmes"),
+        )
+        for question, past, expected_intent in improved:
+            answer = backend.assistant_answer(question, mocked, past)
+            if answer.get("intent") != expected_intent:
+                failures += 1
+                print(f"  ERRO: '{question}' -> {answer.get('intent')} (esperado {expected_intent})")
+            else:
+                print(f"  '{question}' -> [{expected_intent}] {answer['text'].splitlines()[0][:70]}")
         context = backend.assistant_context(mocked)
         if context.get("ram") == mocked["ram"] and context.get("score") == mocked["score"]:
             print("  contexto reaproveita estado pronto (sem remedir o PC): ok")
@@ -2442,6 +2550,132 @@ def run_selftest() -> int:
         if previous:
             backend.copy_to_clipboard(previous)
             print("  conteúdo anterior da área de transferência restaurado")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nSteam e estimativa de FPS (somente leitura):")
+    try:
+        steam = backend.steam_games()
+        if steam["found"]:
+            print(f"  Steam: {len(steam['games'])} jogo(s) instalado(s) em {steam['root']}")
+            for game in steam["games"][:5]:
+                print(
+                    f"    {game['name']} (appid {game['appid']}, "
+                    f"{backend.format_bytes(game['size'])}, ícone: {'sim' if game['icon'] else 'não'})"
+                )
+        else:
+            print("  Steam não encontrada (a página mostra estado vazio).")
+        mocked_power = {
+            "cpu": "CPU mockada",
+            "gpu": "GPU integrada mockada",
+            "integrated_gpu": True,
+            "ram_total": 8 * 1024**3,
+            "cpu_multi": 7_200_000,
+            "cpu_factor": 0.9,
+            "gpu_factor": 0.5,
+            "ram_factor": 0.9,
+            "score": 29,
+            "penalties": ["GPU integrada limita jogos pesados."],
+        }
+        known = backend.estimate_game_fps("Counter-Strike 2", "730", mocked_power)
+        unknown_game = backend.estimate_game_fps("Jogo Inventado XYZ", None, mocked_power)
+        fps_values = [preset["fps"] for preset in known["presets"]]
+        if known["known"] and fps_values == sorted(fps_values, reverse=True):
+            print(
+                "  CS2 estimado: "
+                + " | ".join(f"{p['label']} {p['low']}-{p['high']} fps" for p in known["presets"])
+            )
+            print(f"    peso {known['weight_label']} · avisos: {'; '.join(known['notes'])}")
+        else:
+            failures += 1
+            print(f"  ERRO: estimativa conhecida inesperada: {known}")
+        if not unknown_game["known"]:
+            print(f"  jogo desconhecido: {unknown_game['message']}")
+        else:
+            failures += 1
+            print("  ERRO: jogo desconhecido foi estimado sem peso")
+        weighted = backend.estimate_game_fps("Jogo Inventado XYZ", None, mocked_power, weight=4)
+        print(
+            f"  desconhecido com peso 4: {weighted['presets'][0]['label']} "
+            f"{weighted['presets'][0]['low']}-{weighted['presets'][0]['high']} fps"
+        )
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nFPS real (PresentMon - nada é capturado no teste):")
+    try:
+        origin = backend.presentmon_status()
+        print(
+            "  PresentMon: "
+            + (origin["path"] if origin["installed"] else f"não instalado ({origin['install_hint']})")
+        )
+        csv_mock = (
+            "Application,ProcessID,MsBetweenPresents\n"
+            "Game.exe,123,16.0\nGame.exe,123,16.0\nGame.exe,123,32.0\n"
+        )
+        parsed = backend.parse_presentmon_csv(csv_mock)
+        if (
+            parsed["ok"]
+            and parsed["frames"] == 3
+            and abs(parsed["avg_fps"] - 46.9) < 0.2
+            and abs(parsed["low1_fps"] - 31.2) < 0.3
+        ):
+            print(
+                f"  CSV mockado: média {parsed['avg_fps']} fps | 1% low {parsed['low1_fps']} fps | "
+                f"máx {parsed['max_fps']} | {len(parsed['samples'])} amostra(s) por segundo"
+            )
+        else:
+            failures += 1
+            print(f"  ERRO: parser do CSV inesperado: {parsed}")
+        empty = backend.parse_presentmon_csv("")
+        if empty["ok"]:
+            failures += 1
+            print("  ERRO: CSV vazio foi aceito")
+        else:
+            print(f"  CSV vazio recusado: {empty['error']}")
+        print(f"  captura aberta agora: {backend.game_fps_status()['running']}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nAtualizações do app (comparação e parser mockado, sem rede):")
+    try:
+        cases = (
+            ("2.5.4", "2.6.0", -1),
+            ("2.6.0", "2.6.0", 0),
+            ("2.6.1", "2.5.9", 1),
+            ("v2.5.0", "v2.5.0", 0),
+            ("2.10.0", "2.9.9", 1),
+        )
+        for current, latest, expected in cases:
+            got = backend.compare_versions(current, latest)
+            if got != expected:
+                failures += 1
+                print(f"  ERRO: {current} vs {latest} -> {got} (esperado {expected})")
+            else:
+                print(f"  {current} vs {latest} -> {got}")
+        mocked_release = {
+            "tag_name": "v2.6.0",
+            "name": "Open 2.6.0",
+            "published_at": "2026-12-20T10:00:00Z",
+            "body": "Correções e melhorias",
+            "html_url": "https://github.com/davsteam14re-code/openoptimizer/releases/tag/v2.6.0",
+            "assets": [
+                {
+                    "name": "Open.exe",
+                    "browser_download_url": "https://example.com/Open.exe",
+                    "size": 22300000,
+                }
+            ],
+        }
+        release = backend.parse_release_response(mocked_release)
+        if release["version"] == "2.6.0" and release["exe_asset"]["name"] == "Open.exe":
+            print(f"  parser mockado: {release['tag']} | exe: {release['exe_asset']['name']}")
+        else:
+            failures += 1
+            print(f"  ERRO: parser de release inesperado: {release}")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

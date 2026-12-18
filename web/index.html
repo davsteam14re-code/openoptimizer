@@ -1759,6 +1759,31 @@
               <p class="note" data-bind="report-path"></p>
             </article>
 
+            <article class="card span-6" id="updater-card">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="download" data-tone="blue"></span>
+                  <h3>Atualizações</h3>
+                </div>
+                <span class="chip" data-bind="update-chip">não verificado</span>
+              </header>
+              <p class="muted" data-bind="update-status">Clique em "Verificar atualizações" para comparar com a última release do GitHub.</p>
+              <div class="stack update-notes" data-list="update-notes"></div>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="update_check">
+                  <span class="btn-label">Verificar atualizações</span>
+                </button>
+                <button class="btn btn-ghost" data-action="update_download" hidden>
+                  <span class="btn-label">Baixar atualização</span>
+                </button>
+                <button class="btn btn-ghost" data-action="update_open_release" hidden>
+                  <span class="btn-label">Abrir página da release</span>
+                </button>
+              </div>
+              <p class="note" data-bind="update-progress"></p>
+              <p class="note">O Open nunca substitui o EXE em execução: feche o app e troque o Open.exe pelo arquivo baixado em Downloads.</p>
+            </article>
+
             <article class="card span-6">
               <header class="card-head">
                 <div class="card-title">
@@ -1775,34 +1800,83 @@
           </div>
         </section>
 
-        <!-- ========================= Jogos (Hydra) ========================= -->
+        <!-- ========================= Jogos (Hydra/Steam) ========================= -->
         <section class="page" id="page-jogos">
           <div class="grid">
+            <article class="card span-12" id="fps-estimate-card" hidden>
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="gauge" data-tone="amber"></span>
+                  <h3>Estimativa de FPS <em class="assistant-role" data-bind="estimate-game">–</em></h3>
+                </div>
+                <div class="card-tools">
+                  <span class="chip">estimativa, não garantia</span>
+                  <button class="btn btn-ghost btn-sm" data-action="estimate_close">
+                    <span class="btn-label">Fechar</span>
+                  </button>
+                </div>
+              </header>
+              <div class="stack" data-list="estimate-presets"></div>
+              <div class="toolbar">
+                <span class="muted" data-bind="estimate-weight">–</span>
+                <select id="estimate-weight" class="select" aria-label="Peso do jogo">
+                  <option value="auto">Peso automático</option>
+                  <option value="1">Leve</option>
+                  <option value="2">Média</option>
+                  <option value="3">Média-pesada</option>
+                  <option value="4">Pesada</option>
+                  <option value="5">Muito pesada</option>
+                </select>
+              </div>
+              <p class="muted" data-bind="estimate-power">–</p>
+              <ul class="hint-list" data-list="estimate-notes"></ul>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="steam_play" data-appid="">
+                  <span class="btn-label">Abrir jogo</span>
+                </button>
+                <button class="btn btn-ghost" data-action="hydra_turbo">
+                  <span class="btn-label">Turbo antes de jogar</span>
+                </button>
+              </div>
+              <p class="note">Estimativa baseada nas suas peças e no peso do jogo. O FPS real varia com o jogo/configurações e pode ser medido com Win+G (Xbox Game Bar).</p>
+            </article>
+
             <article class="card span-8">
               <header class="card-head">
                 <div class="card-title">
                   <span class="card-icon" data-gloss="gamepad" data-tone="red"></span>
-                  <h3>Biblioteca do Hydra Launcher</h3>
+                  <h3>Biblioteca de jogos</h3>
                 </div>
                 <div class="card-tools">
-                  <span class="chip" data-bind="hydra-count">–</span>
-                  <button class="btn btn-ghost btn-sm" data-action="hydra_refresh">
-                    <span class="btn-label">Atualizar</span>
-                  </button>
+                  <div class="platform-tabs">
+                    <button class="tab active" data-game-platform="hydra">Hydra</button>
+                    <button class="tab" data-game-platform="steam">Steam</button>
+                  </div>
+                  <span class="chip" data-bind="games-count">–</span>
                 </div>
               </header>
-              <p class="text">Leitura <strong>somente leitura</strong> do banco do Hydra Launcher (LevelDB, copiado para uma pasta temporária). O OpenOptimizer nunca escreve nos arquivos do Hydra.</p>
+              <p class="text" data-bind="games-source">Leitura <strong>somente leitura</strong> da biblioteca do Hydra Launcher (LevelDB copiado para uma pasta temporária). O Open nunca escreve nos arquivos do Hydra.</p>
               <div class="toolbar">
                 <input class="input" id="games-filter" type="search" placeholder="Filtrar jogos por título…">
-                <button class="btn btn-ghost" data-action="hydra_choose_db">
-                  <span class="btn-label">Escolher banco do Hydra…</span>
-                </button>
-                <button class="btn btn-primary" data-action="hydra_open">
-                  <span class="btn-label">Abrir no Hydra</span>
-                </button>
+                <span class="platform-only" data-platform-only="hydra">
+                  <button class="btn btn-ghost" data-action="hydra_choose_db">
+                    <span class="btn-label">Escolher banco do Hydra…</span>
+                  </button>
+                  <button class="btn btn-primary" data-action="hydra_open">
+                    <span class="btn-label">Abrir no Hydra</span>
+                  </button>
+                </span>
+                <span class="platform-only" data-platform-only="steam" hidden>
+                  <button class="btn btn-ghost" data-action="hydra_refresh">
+                    <span class="btn-label">Atualizar lista</span>
+                  </button>
+                  <button class="btn btn-primary" data-action="steam_open_client">
+                    <span class="btn-label">Abrir Steam</span>
+                  </button>
+                </span>
               </div>
-              <p class="muted" data-bind="hydra-note">Procurando a biblioteca…</p>
-              <div class="games-grid" data-list="hydra-games"></div>
+              <p class="muted" data-bind="games-note">Procurando a biblioteca…</p>
+              <div class="games-grid" data-list="platform-games"></div>
             </article>
 
             <article class="card span-4">
@@ -1821,7 +1895,34 @@
                   <span class="btn-label">Restaurar</span>
                 </button>
               </div>
-              <p class="note">Restaurar devolve o plano de energia salvo e o Game Mode anterior. Pode exigir administrador.</p>
+              <p class="note">Com "FPS nos jogos" ligado, o Turbo abre o overlay com FPS do app, CPU, RAM e latência. O FPS do jogo em si aparece com Win+G.</p>
+            </article>
+
+            <article class="card span-12" id="fps-capture-card">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="activity" data-tone="green"></span>
+                  <h3>FPS real do jogo (PresentMon)</h3>
+                </div>
+                <span class="vpn-status off" id="fps-capture-state">parado</span>
+              </header>
+              <p class="text">"Jogar com FPS" inicia o jogo e mede o FPS real com o <strong>PresentMon</strong> (ETW, sem injetar nada no jogo). O overlay no canto superior mostra FPS, 1% low, CPU e RAM; ao fechar o jogo o resumo volta para o app.</p>
+              <div class="stat-row">
+                <div class="stat"><span>FPS agora</span><strong data-bind="fps-live">–</strong></div>
+                <div class="stat"><span>1% low</span><strong data-bind="fps-low">–</strong></div>
+                <div class="stat"><span>Máx</span><strong data-bind="fps-max">–</strong></div>
+                <div class="stat"><span>Jogo</span><strong data-bind="fps-game">–</strong></div>
+              </div>
+              <p class="muted" data-bind="fps-note">Nenhuma captura em andamento.</p>
+              <p class="muted" data-bind="presentmon-note"></p>
+              <div class="card-actions">
+                <button class="btn btn-ghost" data-action="game_fps_stop">
+                  <span class="btn-label">Parar captura</span>
+                </button>
+                <button class="btn btn-ghost" data-action="game_bar">
+                  <span class="btn-label">Ativar Game Bar (Win+G)</span>
+                </button>
+              </div>
             </article>
           </div>
         </section>
