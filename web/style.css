@@ -1984,19 +1984,30 @@ body.hide-ping [data-card="ping"] { display: none; }
 .splash.splash-hide { opacity: 0; pointer-events: none; }
 
 .splash-text {
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.7);
   font-weight: 300;
   font-size: 30px;
   letter-spacing: 0.6em;
   text-indent: 0.6em;
-  animation: splash-text 5s ease-in-out both;
+  animation: splash-glow 1.6s ease-in-out infinite alternate;
 }
 
-@keyframes splash-text {
-  0% { opacity: 0; transform: translateY(6px); }
-  20% { opacity: 0.85; }
-  60% { opacity: 0.4; }
-  100% { opacity: 0.6; transform: translateY(0); }
+.splash-text::after {
+  content: "...";
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  width: 0;
+  animation: splash-dots 1.2s steps(4) infinite;
+}
+
+@keyframes splash-glow {
+  from { opacity: 0.45; text-shadow: 0 0 8px rgba(255, 255, 255, 0.08); }
+  to { opacity: 0.9; text-shadow: 0 0 20px rgba(255, 255, 255, 0.35); }
+}
+
+@keyframes splash-dots {
+  to { width: 3ch; }
 }
 
 /* CT Debloat */
