@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.13.0"
+APP_VERSION = "2.14.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -529,6 +529,42 @@ class API:
             return backend.gpu_utilization()
         except Exception as exc:
             return {"percent": None, "error": str(exc)}
+
+    def cpu_info(self) -> dict:
+        """CPU da máquina (somente leitura; temperatura quando suportada)."""
+        try:
+            return backend.cpu_info()
+        except Exception as exc:
+            return {"model": None, "percent": None, "error": str(exc)}
+
+    def browser_cache_overview(self) -> dict:
+        """Tamanho dos caches de navegador conhecidos (somente leitura)."""
+        try:
+            items = backend.browser_cache_overview()
+            return {"items": items, "total": sum(item["size"] for item in items)}
+        except Exception as exc:
+            return {"items": [], "total": 0, "error": str(exc)}
+
+    def clean_browser_cache(self, browsers) -> dict:
+        """Limpa só caches de navegador selecionados, com as travas do clean_temp."""
+        if not self._begin_action("clean_browser_cache"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            selected = browsers if isinstance(browsers, list) else []
+            result = backend.clean_browser_cache(
+                selected, progress=lambda text: self._add_log("INFO", text))
+            message = (
+                f"Cache de navegador: {backend.format_bytes(result['removed_bytes'])} "
+                f"liberados ({result['removed_files']} arquivo(s))."
+            )
+            self._add_log("OK", message)
+            return {"ok": True, "message": message, **result}
+        except Exception as exc:
+            message = f"Não foi possível limpar o cache dos navegadores: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("clean_browser_cache")
 
     def auto_optimize_plan(self) -> dict:
         """Plano de otimização automática (somente leitura, nada é aplicado)."""
@@ -1958,6 +1994,23 @@ def run_selftest() -> int:
         failures += 1
         print(f"  ERRO: {exc}")
 
+    print("\nCache de navegadores (somente leitura):")
+    try:
+        overview = backend.browser_cache_overview()
+        total = sum(item["size"] for item in overview)
+        print(f"  {len(overview)} navegador(es) detectado(s), {backend.format_bytes(total)} no total")
+        for item in overview[:4]:
+            print(f"    {item['browser']:<10} {backend.format_bytes(item['size']):>10} ({item['files']} arquivo(s))")
+        nothing = backend.clean_browser_cache([])
+        print(f"  limpar sem seleção não remove nada: {nothing['removed_files'] == 0}")
+        try:
+            backend._clean_temp_folder(os.environ.get("USERPROFILE", "C:\\"), allowed_roots=[])
+        except ValueError:
+            print("  raiz fora da lista permitida recusada: ok")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
     print("\nRede:")
     try:
         adapters = backend.network_adapters()
@@ -2272,6 +2325,16 @@ def run_selftest() -> int:
                 f"{usage['percent']}%"
                 if usage["percent"] is not None
                 else f"indisponível ({usage['error']})"
+            )
+        )
+        cpu = backend.cpu_info()
+        print(
+            f"  CPU: {cpu['model'][:44]} | {cpu['physical_cores']}C/"
+            f"{cpu['logical_cores']}T | uso {cpu['percent']}% | "
+            + (
+                f"{cpu['temperature']['celsius']} °C"
+                if cpu["temperature"]["celsius"] is not None
+                else "temperatura indisponível"
             )
         )
     except Exception as exc:

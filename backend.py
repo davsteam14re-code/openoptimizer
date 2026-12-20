@@ -858,15 +858,18 @@ def _short_error(exc: OSError) -> str:
     return (str(exc) or exc.__class__.__name__)[:120]
 
 
-def _clean_temp_folder(root: str, progress=None) -> dict:
+def _clean_temp_folder(root: str, progress=None,
+                       allowed_roots: list[str] | None = None) -> dict:
     """Apaga somente o conteúdo de `root` (uma pasta temporária permitida).
 
     Nunca segue links/junctions, nunca remove a própria pasta raiz e ignora
-    arquivos em uso, sem permissão ou recém-criados.
+    arquivos em uso, sem permissão ou recém-criados. ``allowed_roots`` permite
+    reutilizar as mesmas travas para outras pastas (ex.: cache de navegador).
     """
     root = os.path.abspath(root)
     root_real = os.path.realpath(root)
-    allowed = {os.path.normcase(os.path.realpath(path)) for path in temp_directories()}
+    roots = allowed_roots if allowed_roots is not None else temp_directories()
+    allowed = {os.path.normcase(os.path.realpath(path)) for path in roots}
     if os.path.normcase(root_real) not in allowed:
         raise ValueError(f"Pasta não permitida para limpeza: {root}")
 
@@ -954,6 +957,84 @@ def _clean_temp_folder(root: str, progress=None) -> dict:
         "ignored": ignored,
         "ignored_examples": ignored_examples,
     }
+
+
+def browser_cache_directories() -> list[dict]:
+    """Pastas de cache conhecidas dos navegadores (nunca perfis inteiros)."""
+    local = Path(os.environ.get("LOCALAPPDATA") or "")
+    roaming = Path(os.environ.get("APPDATA") or "")
+    found: list[dict] = []
+
+    def add(browser: str, path: Path) -> None:
+        try:
+            if path.is_dir():
+                found.append({"browser": browser, "path": str(path)})
+        except OSError:
+            pass
+
+    cache_names = ("Cache", "Code Cache", "GPUCache", "DawnCache")
+    for browser, base in (
+        ("Chrome", local / "Google/Chrome/User Data"),
+        ("Edge", local / "Microsoft/Edge/User Data"),
+        ("Brave", local / "BraveSoftware/Brave-Browser/User Data"),
+        ("Opera GX", roaming / "Opera Software/Opera GX Stable"),
+    ):
+        try:
+            profiles = [entry for entry in base.iterdir() if entry.is_dir()]
+        except OSError:
+            continue
+        for profile in profiles:
+            if profile.name != "Default" and not profile.name.startswith("Profile"):
+                continue
+            for cache_name in cache_names:
+                add(browser, profile / cache_name)
+
+    try:
+        for profile in (roaming / "Mozilla/Firefox/Profiles").iterdir():
+            if profile.is_dir():
+                add("Firefox", profile / "cache2")
+    except OSError:
+        pass
+    return found
+
+
+def browser_cache_overview() -> list[dict]:
+    """Tamanho do cache de cada navegador detectado."""
+    grouped: dict[str, dict] = {}
+    for item in browser_cache_directories():
+        size, files = dir_size(item["path"])
+        entry = grouped.setdefault(
+            item["browser"],
+            {"browser": item["browser"], "size": 0, "files": 0, "paths": []},
+        )
+        entry["size"] += size
+        entry["files"] += files
+        entry["paths"].append(item["path"])
+    return sorted(grouped.values(), key=lambda entry: entry["size"], reverse=True)
+
+
+def clean_browser_cache(browsers=None, progress=None) -> dict:
+    """Limpa só os caches permitidos dos navegadores escolhidos.
+
+    Com ``browsers`` None limpa todos; com lista vazia não limpa nada.
+    Usa as mesmas travas do clean_temp: raiz validada, sem seguir links,
+    ignorando arquivos em uso ou recém-criados.
+    """
+    selected = None if browsers is None else {str(browser) for browser in browsers}
+    directories = browser_cache_directories()
+    allowed = [item["path"] for item in directories]
+    aggregate = {"removed_files": 0, "removed_bytes": 0, "ignored": 0,
+                 "details": []}
+    for item in directories:
+        if selected is not None and item["browser"] not in selected:
+            continue
+        result = _clean_temp_folder(item["path"], progress=progress,
+                                    allowed_roots=allowed)
+        aggregate["removed_files"] += result["removed_files"]
+        aggregate["removed_bytes"] += result["removed_bytes"]
+        aggregate["ignored"] += result["ignored"]
+        aggregate["details"].append({**result, "browser": item["browser"]})
+    return aggregate
 
 
 def clean_temp(progress=None) -> dict:
@@ -7140,6 +7221,77 @@ def gpu_utilization() -> dict:
     return {
         "percent": percent,
         "error": None if percent is not None else "Contadores de GPU indisponíveis nesta máquina.",
+    }
+
+
+def cpu_name() -> str:
+    """Nome comercial do processador (registro do Windows; rápido e real)."""
+    try:
+        winreg = _winreg()
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+        ) as key:
+            name = str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip()
+            if name:
+                return name
+    except OSError:
+        pass
+    return os.environ.get("PROCESSOR_IDENTIFIER") or "Processador"
+
+
+def cpu_temperature() -> dict:
+    """Temperatura da CPU quando o Windows expõe o sensor (senão None)."""
+    script = (
+        "try { $zones = Get-CimInstance -Namespace root/wmi "
+        "-ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop; "
+        "$avg = ($zones | Measure-Object CurrentTemperature -Average).Average; "
+        "if ($avg) { [math]::Round($avg / 10 - 273.15, 1) } else { '' } "
+        "} catch { '' }"
+    )
+    celsius = None
+    error = None
+    try:
+        result = _run_hidden(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            timeout=15,
+        )
+        text = _decode_output(result.stdout).strip()
+        if text:
+            celsius = float(text.replace(",", "."))
+        else:
+            error = "Sensor de temperatura não exposto nesta máquina."
+    except (OSError, ValueError) as exc:
+        error = f"Falha ao ler a temperatura: {exc}"
+    return {"celsius": celsius, "error": error}
+
+
+def cpu_info() -> dict:
+    """CPU real: nome, núcleos, frequência, uso e temperatura quando dá."""
+    physical = psutil.cpu_count(logical=False)
+    logical = psutil.cpu_count(logical=True)
+    frequency = None
+    try:
+        freq = psutil.cpu_freq()
+        if freq:
+            frequency = {
+                "current_mhz": round(float(freq.current)),
+                "max_mhz": round(float(freq.max)) or None,
+            }
+    except Exception:
+        frequency = None
+    per_core = psutil.cpu_percent(interval=0.3, percpu=True)
+    overall = round(sum(per_core) / len(per_core), 1) if per_core else None
+    return {
+        "model": cpu_name(),
+        "architecture": os.environ.get("PROCESSOR_ARCHITECTURE"),
+        "physical_cores": physical,
+        "logical_cores": logical,
+        "frequency": frequency,
+        "percent": overall,
+        "per_core": per_core,
+        "temperature": cpu_temperature(),
+        "error": None,
     }
 
 

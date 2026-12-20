@@ -152,6 +152,7 @@ const PAGE_META = {
 
 const PAGE_LOADERS = {
   dashboard: loadAutoPlan,
+  limpeza: loadBrowserCache,
   desempenho: loadPerformance,
   boost: loadBoost,
   rede: loadNetwork,
@@ -182,6 +183,8 @@ const ACTION_LABELS = {
   apply_ram_profile: 'Aplicando perfil…',
   restore_item: 'Restaurando…',
   auto_plan: 'Analisando…',
+  browser_cache_scan: 'Analisando…',
+  clean_browser_cache: 'Limpando…',
   clean_temp: 'Limpando…',
   flush_dns: 'Limpando DNS…',
   clean_thumbnails: 'Limpando…',
@@ -281,6 +284,8 @@ const CONFIRMS = {
       : `Aplicar o perfil de RAM "${profile}"?`,
   restore_item: () =>
     'Restaurar este item ao estado anterior?\n\nA ação desfaz uma alteração feita pelo Open e remove o backup correspondente.',
+  clean_browser_cache: (selected) =>
+    `Limpar o cache de ${selected.join(', ')}?\n\nSó pastas de cache conhecidas são tocadas; perfis, senhas e favoritos ficam intactos. Sites podem abrir um pouco mais devagar na próxima visita.`,
   clean_temp: () => {
     const temp = state.data?.temp;
     const paths = temp?.folders?.length
@@ -1547,6 +1552,17 @@ async function runAction(name, button) {
     }
     case 'auto_plan':
       return loadAutoPlan();
+    case 'browser_cache_scan':
+      return loadBrowserCache();
+    case 'clean_browser_cache': {
+      const selected = Array.from(document.querySelectorAll('[data-browser]:checked')).map((el) => el.dataset.browser);
+      if (!selected.length) {
+        toast('Selecione pelo menos um navegador.', 'error');
+        return null;
+      }
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS.clean_browser_cache(selected))) return;
+      return invoke(name, [selected], { reload: loadBrowserCache });
+    }
     case 'reanalyze': {
       const result = await invoke(name, []);
       if (result) state.lastScore = null;
@@ -2122,6 +2138,7 @@ async function loadPerformance() {
   setList('window-processes', skeletonRows(5, 4));
   setList('display-stats', skeletonLines(2));
   loadGpu();
+  loadCpu();
   try {
     const info = await state.api.performance_info();
     state.performance = info;
@@ -2177,6 +2194,67 @@ function renderGpu(info) {
       )
       .join(''),
   );
+}
+
+async function loadCpu() {
+  if (!state.api) return;
+  setList('cpu-stats', skeletonLines(3));
+  setText('cpu-usage-chip', 'medindo…');
+  try {
+    const info = await state.api.cpu_info();
+    renderCpu(info);
+  } catch (error) {
+    setList('cpu-stats', emptyBox(`Falha: ${error}`));
+    setText('cpu-usage-chip', '–');
+  }
+}
+
+function renderCpu(info) {
+  if (!info || info.error) {
+    setList('cpu-stats', emptyBox(info?.error || 'CPU indisponível.'));
+    setText('cpu-usage-chip', '–');
+    return;
+  }
+  const freq = info.frequency?.current_mhz
+    ? `${(info.frequency.current_mhz / 1000).toFixed(1)} GHz${
+        info.frequency.max_mhz ? ` (máx ${(info.frequency.max_mhz / 1000).toFixed(1)} GHz)` : ''
+      }`
+    : '–';
+  const temp = info.temperature?.celsius;
+  setText('cpu-usage-chip', typeof info.percent === 'number' ? `${info.percent}%` : '–');
+  setList(
+    'cpu-stats',
+    `<div class="stat"><span>Modelo</span><strong>${esc(info.model || '–')}</strong></div>
+     <div class="stat"><span>Núcleos</span><strong>${info.physical_cores || '?'} físicos · ${info.logical_cores || '?'} lógicos</strong></div>
+     <div class="stat"><span>Frequência</span><strong>${esc(freq)}</strong></div>
+     <div class="stat"><span>Temperatura</span><strong>${typeof temp === 'number' ? `${temp} °C` : 'indisponível'}</strong></div>`,
+  );
+}
+
+async function loadBrowserCache() {
+  if (!state.api) return;
+  setList('browser-cache', skeletonLines(3));
+  setText('browser-cache-total', '–');
+  try {
+    const result = await state.api.browser_cache_overview();
+    const items = result?.items || [];
+    if (!items.length) {
+      setList('browser-cache', emptyBox(result?.error || 'Nenhum cache de navegador encontrado.'));
+      setText('browser-cache-total', 'vazio');
+      return;
+    }
+    setList('browser-cache', items.map(browserCacheRow).join(''));
+    setText('browser-cache-total', fmtBytes(result.total || 0));
+  } catch (error) {
+    setList('browser-cache', emptyBox(`Falha: ${error}`));
+  }
+}
+
+function browserCacheRow(item) {
+  return `<div class="info">
+    <span><strong>${esc(item.browser)}</strong> <em class="muted">${fmtBytes(item.size)} · ${item.files} arquivo(s)</em></span>
+    <label class="browser-check"><input type="checkbox" data-browser="${esc(item.browser)}" checked> limpar</label>
+  </div>`;
 }
 
 function adapterRow(adapter) {

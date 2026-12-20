@@ -5,12 +5,34 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.13.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.14.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fases 10/11 (v1) + 5 (v1) — cache de navegadores e módulo CPU (v2.14.0)
+
+- **Cache de navegadores (opcional, com prévia):**
+  - `backend.browser_cache_directories()` lista só pastas de cache conhecidas
+    (Cache/Code Cache/GPUCache/DawnCache de Chrome, Edge, Brave, Opera GX e
+    cache2 do Firefox) por perfil - nunca o perfil inteiro.
+  - `browser_cache_overview()` mede por navegador e `clean_browser_cache()`
+    reutiliza `_clean_temp_folder` (agora com `allowed_roots`): raiz validada
+    via realpath, sem seguir links/junções, ignora arquivos em uso ou
+    recém-criados e nunca remove a raiz. Lista vazia = não limpa nada.
+  - UI: cartão na página Limpeza com tamanho por navegador, seleção por
+    checkbox, confirmação e recarga após limpar.
+- **Módulo CPU:**
+  - `backend.cpu_info()`: nome real do processador (registro), arquitetura,
+    núcleos físicos/lógicos, frequência atual/máxima (psutil), uso geral e por
+    núcleo e temperatura via MSAcpi_ThermalZoneTemperature quando exposta
+    (`cpu_temperature()` devolve None + motivo quando não dá).
+  - UI: cartão CPU na página Desempenho.
+- Autoteste: 1 navegador detectado (255,2 MB), limpar sem seleção não remove
+  nada, raiz fora da lista recusada; CPU i3-1215U 6C/8T medida e temperatura
+  honestamente "indisponível".
 
 ### Fase 15 (v1) — Laren explica os recursos novos (v2.13.0)
 
@@ -153,18 +175,19 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Limpeza opcional do cache dos navegadores** (Fases 10/11 do directive):
+**Otimizador de jogos v1** (Fase 7 do directive):
 
-1. Backend: `browser_cache_overview()` medindo caches de Chrome, Edge, Brave,
-   Opera e Firefox (por perfil, somente pastas de cache conhecidas).
-2. `clean_browser_cache(selected)` com as mesmas travas de segurança do
-   `clean_temp` (validação de raiz, não seguir links, ignorar arquivos em uso
-   ou recém-criados) e prévia obrigatória.
-3. UI: cartão na página Limpeza com tamanho por navegador, seleção e
-   confirmação (nunca automático).
-4. Autoteste: medição tolerante a máquinas sem navegador e recusa de caminho
-   fora das raízes permitidas.
-5. `python app.py --selftest`.
+1. Backend: `gaming_status()` - detecta jogo em primeiro plano (janela visível
+   com nome de processo diferente de navegador/explorer) e mede CPU/RAM/GPU
+   durante o jogo (reusar cpu_info/gpu_utilization/memory_info).
+2. Perfis de jogo (presets seguros): "Turbo" (RAM + energia + Game Mode -
+   reusar o que já existe), "Só monitorar" (nada alterado) e
+   "Restaurar padrão" (central de restauração).
+3. UI: cartão "Modo jogo" na página Jogos com o jogo detectado, métricas ao
+   vivo e botões de perfil.
+4. Relatório simples ao encerrar: média/máx de CPU e RAM durante a sessão.
+5. Autoteste com processo mockado (sem abrir jogo de verdade).
+6. `python app.py --selftest`.
 
 ## Pendências maiores (do directive)
 

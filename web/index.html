@@ -578,6 +578,26 @@
               <p class="note">Arquivos em uso pelo Explorador são ignorados; a pasta raiz nunca é removida.</p>
             </article>
 
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="globe" data-tone="purple"></span>
+                  <h3>Cache dos navegadores</h3>
+                </div>
+                <span class="chip" data-bind="browser-cache-total">–</span>
+              </header>
+              <div class="stack" data-list="browser-cache"></div>
+              <div class="card-actions">
+                <button class="btn btn-ghost" data-action="browser_cache_scan">
+                  <span class="btn-label">Analisar</span>
+                </button>
+                <button class="btn btn-danger" data-action="clean_browser_cache">
+                  <span class="btn-label">Limpar selecionados</span>
+                </button>
+              </div>
+              <p class="note">Só pastas de cache conhecidas (Chrome, Edge, Brave, Opera GX, Firefox); perfis, senhas e favoritos nunca são tocados.</p>
+            </article>
+
             <article class="card span-5">
               <header class="card-head">
                 <div class="card-title">
@@ -793,6 +813,18 @@
               </header>
               <div class="stat-row" data-list="gpu-stats"></div>
               <p class="note">Nome, driver e memória vêm do Windows (CIM). A utilização usa os contadores de GPU quando existem; nada é instalado nem alterado.</p>
+            </article>
+
+            <article class="card span-4">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="cpu" data-tone="red"></span>
+                  <h3>CPU</h3>
+                </div>
+                <span class="chip" data-bind="cpu-usage-chip">–</span>
+              </header>
+              <div class="stat-row" data-list="cpu-stats"></div>
+              <p class="note">Núcleos e uso medidos agora; temperatura só quando o sistema expõe o sensor.</p>
             </article>
 
             <article class="card span-4">
