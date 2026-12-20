@@ -5,12 +5,25 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.11.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.12.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 6 (v1) — Módulo GPU (v2.12.0)
+
+- `backend.gpu_info()`: reaproveita `hardware_inventory()` (CIM) e devolve
+  nome, driver, memória (só quando válida) e se é integrada/dedicada
+  (`_is_integrated_gpu`). Nada é instalado nem alterado.
+- `backend.gpu_utilization()`: contadores `\GPU Engine(*)\Utilization Percentage`
+  (engtype 3D) via PowerShell; retorna `None` + motivo quando indisponível.
+- API `gpu_info` / `gpu_utilization` em `app.py`.
+- UI: cartão GPU na página Desempenho com chip de utilização; carrega em
+  segundo plano sem travar a página.
+- Autoteste: GPU listada com driver/tipo e uso medido (nesta máquina:
+  Intel UHD Graphics, 6% de uso) - tolerante a máquinas sem GPU dedicada.
 
 ### Fase 14 (v1) — Otimizador automático somente leitura (v2.11.0)
 
@@ -128,16 +141,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Módulo GPU** (Fase 6 do directive) em etapas honestas:
+**Laren mais inteligente** (Fase 15 do directive - pedido do usuário):
 
-1. Backend: `gpu_info()` com nome, fabricante, memória dedicada/compartilhada
-   e driver via CIM/Win32_VideoController (sem inventar sensores).
-2. Utilização da GPU quando disponível (contadores de desempenho
-   `\GPU Engine(*)\Utilization Percentage`) e "indisponível" quando não.
-3. UI: página Desempenho com cartão de GPU (Intel/NVIDIA/AMD/integrada).
-4. Recomendações compatíveis com o hardware real (reusar a lógica de Melhoria).
-5. Autoteste com tolerância a máquinas sem GPU dedicada.
-6. `python app.py --selftest` + verificação no navegador.
+1. Ler como a base de conhecimento da Laren é montada em `backend.py`
+   (assistant_context, _assistant_reply_*).
+2. Adicionar conhecimento dos recursos novos: perfis de RAM, central de
+   restauração, otimizador automático, cartão GPU, qualidade visual e
+   cor das letras - respostas curtas e honestas.
+3. Intenções novas: "o que é o perfil jogos?", "como desfaço o boost?",
+   "minha GPU é boa?", "o que a otimização automática recomendou?".
+4. Autoteste: perguntas novas respondidas com o contexto mockado.
+5. `python app.py --selftest`.
 
 ## Pendências maiores (do directive)
 

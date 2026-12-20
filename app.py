@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.11.0"
+APP_VERSION = "2.12.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -515,6 +515,20 @@ class API:
             return {"ok": False, "message": message}
         finally:
             self._end_action("restore_item")
+
+    def gpu_info(self) -> dict:
+        """GPU(s) da máquina (somente leitura)."""
+        try:
+            return backend.gpu_info()
+        except Exception as exc:
+            return {"gpus": [], "count": 0, "error": str(exc)}
+
+    def gpu_utilization(self) -> dict:
+        """Uso atual da GPU quando o Windows expõe os contadores."""
+        try:
+            return backend.gpu_utilization()
+        except Exception as exc:
+            return {"percent": None, "error": str(exc)}
 
     def auto_optimize_plan(self) -> dict:
         """Plano de otimização automática (somente leitura, nada é aplicado)."""
@@ -2244,6 +2258,22 @@ def run_selftest() -> int:
             f"({'explícito' if mode['explicit'] else 'padrão do Windows'})"
         )
         print(f"  processos com janela: {len(backend.processes_with_windows())}")
+        gpu = backend.gpu_info()
+        for card in gpu["gpus"]:
+            memory = backend.format_bytes(card["memory"]) if card["memory"] else "memória ?"
+            print(
+                f"  GPU: {card['name'][:40]} | driver {card['driver'] or '?'} | "
+                f"{memory} | {'integrada' if card['integrated'] else 'dedicada'}"
+            )
+        usage = backend.gpu_utilization()
+        print(
+            "  uso da GPU: "
+            + (
+                f"{usage['percent']}%"
+                if usage["percent"] is not None
+                else f"indisponível ({usage['error']})"
+            )
+        )
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

@@ -2121,6 +2121,7 @@ async function loadPerformance() {
   if (!state.api) return;
   setList('window-processes', skeletonRows(5, 4));
   setList('display-stats', skeletonLines(2));
+  loadGpu();
   try {
     const info = await state.api.performance_info();
     state.performance = info;
@@ -2140,6 +2141,42 @@ async function loadPerformance() {
     setList('window-processes', `<tr><td colspan="5">${emptyBox(`Falha: ${error}`)}</td></tr>`);
     toast(`Não foi possível carregar o desempenho: ${error}`, 'error');
   }
+}
+
+async function loadGpu() {
+  if (!state.api) return;
+  setList('gpu-stats', skeletonLines(3));
+  setText('gpu-util-chip', 'medindo…');
+  try {
+    const info = await state.api.gpu_info();
+    renderGpu(info);
+    const usage = await state.api.gpu_utilization();
+    setText(
+      'gpu-util-chip',
+      typeof usage?.percent === 'number' ? `${usage.percent}% em uso` : 'utilização indisponível',
+    );
+  } catch (error) {
+    setList('gpu-stats', emptyBox(`Falha: ${error}`));
+    setText('gpu-util-chip', 'utilização indisponível');
+  }
+}
+
+function renderGpu(info) {
+  const gpus = info?.gpus || [];
+  if (!gpus.length) {
+    setList('gpu-stats', emptyBox(info?.error || 'Nenhuma GPU detectada.'));
+    return;
+  }
+  setList(
+    'gpu-stats',
+    gpus
+      .map(
+        (gpu) => `<div class="stat"><span>${gpu.integrated ? 'Integrada' : 'Dedicada'}</span><strong>${esc(gpu.name)}</strong></div>
+        <div class="stat"><span>Driver</span><strong>${esc(gpu.driver || '–')}</strong></div>
+        <div class="stat"><span>Memória</span><strong>${gpu.memory ? fmtBytes(gpu.memory) : '–'}</strong></div>`,
+      )
+      .join(''),
+  );
 }
 
 function adapterRow(adapter) {

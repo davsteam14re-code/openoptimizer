@@ -57,9 +57,10 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
   arquivo), soma de memória listada/selecionada e encerramento com
   confirmação dupla + lista negra. A lista atualiza a cada ~2 s com cache no
   backend.
-- **Desempenho** – resolução e taxa de atualização do monitor, plano de
-  energia, Game Mode (registro HKCU com backup e restauração do valor
-  anterior) e prioridade alta para processos com janela visível.
+- **Desempenho** – resolução e taxa de atualização do monitor, cartão de GPU
+  (nome, driver, memória quando o Windows informa e utilização pelos
+  contadores de GPU quando existem), plano de energia, Game Mode e
+  prioridade alta para processos com janela visível.
 - **Boost** – modo desempenho da interface (desliga vidro/animações) com
   medição de FPS por `requestAnimationFrame` antes/depois e ganho em %;
   ping multi-alvo (média/mín/máx/jitter) com comparação de DNS públicos; e

@@ -7033,6 +7033,56 @@ def _is_integrated_gpu(name: str) -> bool:
     return any(token in lowered for token in integrated_tokens)
 
 
+def gpu_info() -> dict:
+    """GPU(s) reais da máquina: nome, driver, memória e tipo.
+
+    Reaproveita o inventário de hardware (CIM) em vez de repetir a consulta;
+    memória só aparece quando o Windows informa um valor válido.
+    """
+    inventory = hardware_inventory()
+    gpus = []
+    for raw in inventory.get("gpus") or []:
+        if not isinstance(raw, dict):
+            continue
+        name = str(raw.get("name") or "").strip() or "GPU desconhecida"
+        memory = raw.get("memory")
+        gpus.append({
+            "name": name,
+            "driver": raw.get("driver") or None,
+            "memory": int(memory) if isinstance(memory, (int, float)) and memory > 0 else None,
+            "integrated": _is_integrated_gpu(name),
+        })
+    return {"gpus": gpus, "count": len(gpus), "error": inventory.get("error")}
+
+
+def gpu_utilization() -> dict:
+    """Uso médio da GPU pelos contadores do Windows, ou None se indisponível."""
+    script = (
+        "try { "
+        "$samples = (Get-Counter '\\GPU Engine(*)\\Utilization Percentage' "
+        "-MaxSamples 1 -ErrorAction Stop).CounterSamples; "
+        "$sum = ($samples | Where-Object { $_.InstanceName -match 'engtype_3D' } "
+        "| Measure-Object CookedValue -Sum).Sum; "
+        "if ($sum -ne $null) { [math]::Round([math]::Min(100, $sum), 1) } else { '' } "
+        "} catch { '' }"
+    )
+    percent = None
+    try:
+        result = _run_hidden(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            timeout=15,
+        )
+        text = _decode_output(result.stdout).strip()
+        if text:
+            percent = float(text.replace(",", "."))
+    except (OSError, ValueError):
+        percent = None
+    return {
+        "percent": percent,
+        "error": None if percent is not None else "Contadores de GPU indisponíveis nesta máquina.",
+    }
+
+
 def _cpu_generation(name: str) -> dict:
     """Estimativa por padrões do nome (documentada, não é dado oficial)."""
     lowered = (name or "").lower()
