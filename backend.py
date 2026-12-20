@@ -749,6 +749,107 @@ def gaming_session(action: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Perfis por jogo (presets salvos por executável)
+# ---------------------------------------------------------------------------
+GAME_PROFILE_PRESETS = {
+    "turbo": "Turbo (RAM + energia + Game Mode)",
+    "monitor": "Só monitorar (nada é alterado)",
+    "priority": "Alta prioridade para o jogo",
+}
+
+
+def game_profiles_path() -> Path:
+    return settings_path().parent / "game_profiles.json"
+
+
+def _load_game_profiles() -> dict:
+    try:
+        data = json.loads(game_profiles_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_game_profiles(data: dict) -> None:
+    path = game_profiles_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def game_profiles() -> dict:
+    """Perfis salvos por jogo (exe em minúsculas → preset) e o jogo aberto."""
+    profiles = _load_game_profiles()
+    status = gaming_status()
+    return {
+        "profiles": [
+            {"exe": exe, "preset": preset,
+             "label": GAME_PROFILE_PRESETS.get(preset, preset)}
+            for exe, preset in sorted(profiles.items())
+        ],
+        "presets": [{"id": key, "label": label}
+                    for key, label in GAME_PROFILE_PRESETS.items()],
+        "current": status.get("game"),
+    }
+
+
+def save_game_profile(exe: str, preset: str) -> dict:
+    """Salva um preset para um executável (usa o jogo aberto se vazio)."""
+    exe = str(exe or "").strip().lower()
+    if not exe:
+        game = gaming_status().get("game") or {}
+        exe = str(game.get("name") or "").lower()
+    if not exe:
+        raise ValueError("Nenhum jogo detectado: abra o jogo ou informe o executável.")
+    if preset not in GAME_PROFILE_PRESETS:
+        raise ValueError(f"Preset desconhecido: {preset!r}.")
+    profiles = _load_game_profiles()
+    profiles[exe] = preset
+    _save_game_profiles(profiles)
+    return {"ok": True,
+            "message": f"Perfil '{GAME_PROFILE_PRESETS[preset]}' salvo para {exe}."}
+
+
+def apply_game_profile(exe: str | None = None) -> dict:
+    """Aplica o perfil salvo para o jogo aberto (ou para o exe informado)."""
+    exe = str(exe or "").strip().lower()
+    game = gaming_status().get("game") or {}
+    exe = exe or str(game.get("name") or "").lower()
+    if not exe:
+        raise ValueError("Nenhum jogo detectado em primeiro plano.")
+    preset = _load_game_profiles().get(exe)
+    if not preset:
+        raise ValueError(f"Não há perfil salvo para {exe}.")
+    steps: list[str] = []
+    if preset == "monitor":
+        steps.append("Só monitorar: nada foi alterado.")
+    elif preset == "turbo":
+        trimmed = free_working_sets()
+        steps.append(f"RAM: {format_bytes(trimmed['working_set_bytes'])} "
+                     f"reduzidos em {trimmed['optimized']} processo(s).")
+        try:
+            plan = set_power_plan("SCHEME_MIN")
+            steps.append(plan.get("message") or "Energia: alto desempenho.")
+        except OSError as exc:
+            steps.append(f"Energia não alterada: {exc}")
+        mode = set_game_mode(True)
+        steps.append(mode.get("message") or "Game Mode ligado.")
+    elif preset == "priority":
+        pid = game.get("pid")
+        if pid:
+            result = set_process_priority(int(pid), "high")
+            steps.append(result.get("message") or f"Prioridade alta no PID {pid}.")
+        else:
+            steps.append("Jogo não detectado: prioridade não aplicada.")
+    return {
+        "ok": True,
+        "exe": exe,
+        "preset": preset,
+        "steps": steps,
+        "message": f"Perfil aplicado: {GAME_PROFILE_PRESETS.get(preset, preset)}.",
+    }
+
+
+# ---------------------------------------------------------------------------
 # Armazenamento: saúde dos discos físicos e maiores pastas (somente leitura)
 # ---------------------------------------------------------------------------
 def storage_health() -> dict:

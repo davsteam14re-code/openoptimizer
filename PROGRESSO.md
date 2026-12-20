@@ -5,12 +5,26 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.22.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.23.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 7 (v2) — Perfis por jogo (v2.23.0)
+
+- `backend.GAME_PROFILE_PRESETS` (turbo / monitor / priority) e
+  `game_profiles_path()` em `%APPDATA%\OtimizadorPC\game_profiles.json`.
+- `game_profiles()` (lista + jogo aberto), `save_game_profile(exe, preset)`
+  (usa o jogo detectado se o exe vier vazio) e `apply_game_profile(exe)`:
+  preset "monitor" não altera nada; "turbo" reusa `free_working_sets`,
+  `set_power_plan` e `set_game_mode`; "priority" reusa `set_process_priority`.
+- API `game_profiles` / `save_game_profile` / `apply_game_profile`.
+- UI: na página Jogos, seletor de preset, "Salvar perfil", "Aplicar salvo" e a
+  lista de perfis com botão Aplicar por jogo.
+- Autoteste: perfil de teste lido, aplicado (monitor), perfil inexistente e
+  preset inválido recusados - preservando o arquivo real do usuário.
 
 ### Fase 37 (v1) — Motor de desempenho do próprio app (v2.22.0)
 
@@ -285,17 +299,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Módulos de jogos v2** (Fase 7 do directive):
+**Release v2.23.0**:
 
-1. Backend: perfis por jogo salvos em `%APPDATA%\OtimizadorPC\game_profiles.json`
-   (nome do exe → preset: Turbo, Só monitorar, Alta prioridade).
-2. Detecção do jogo aberto reusa `gaming_status`/`gaming_session`.
-3. UI: na página Jogos, ao detectar o jogo, oferecer "aplicar perfil salvo".
-4. Autoteste com perfil mockado (salvar/ler/aplicar sem abrir jogo).
-5. `python app.py --selftest`.
+1. `python app.py --selftest` completo (já verde na fase).
+2. Atualizar `version_info.txt`/`installer.iss` para 2.23.0, rebuildar EXE e
+   instalador, instalar por cima e testar.
+3. Publicar release `v2.23.0` com `Open.exe` + `OpenSetup-2.23.0.exe`.
+4. Commit final com `git status` limpo.
 
-Continua pendente de decisão: **tradução para inglês** (documentação,
-interface em etapas ou tudo).
+Depois: **tradução para inglês** é o único item grande que falta - preciso da
+sua decisão (documentação, interface em etapas ou tudo). O resto do directive
+já está coberto.
 
 ## Pendências maiores (do directive)
 

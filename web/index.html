@@ -2045,6 +2045,21 @@
                   <span class="btn-label">Medir agora</span>
                 </button>
               </div>
+              <div class="toolbar">
+                <span class="muted">Perfil do jogo:</span>
+                <select id="game-profile-preset" class="select">
+                  <option value="turbo">Turbo (RAM + energia + Game Mode)</option>
+                  <option value="monitor">Só monitorar</option>
+                  <option value="priority">Alta prioridade</option>
+                </select>
+                <button class="btn btn-ghost" data-action="save_game_profile">
+                  <span class="btn-label">Salvar perfil</span>
+                </button>
+                <button class="btn btn-primary" data-action="apply_game_profile">
+                  <span class="btn-label">Aplicar salvo</span>
+                </button>
+              </div>
+              <div class="stack" data-list="game-profiles"></div>
               <p class="note" data-bind="gaming-report">O relatório da sessão (CPU/RAM média e máxima) aparece aqui depois de parar.</p>
               <p class="note">Só mede - não encerra processos nem altera o jogo. A detecção de "jogo" é heurística: janela em primeiro plano que não seja app do sistema ou navegador.</p>
             </article>

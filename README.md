@@ -114,6 +114,8 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
   Game Mode + RAM, com restauração). O **Modo jogo (monitor)** detecta o app
   em primeiro plano e mede CPU/RAM, com sessão gravada e relatório
   (média/máxima) ao parar - só mede, não encerra nem altera nada.
+  Perfis por jogo (Turbo / Só monitorar / Alta prioridade) salvos em
+  `%APPDATA%\OtimizadorPC\game_profiles.json` e aplicados com um clique.
 - **Filmes** – busca de filme/série no serviço escolhido (Netflix, Prime
   Video, Disney+, Max, YouTube, Globoplay, Star+, Navegador ou Nuvio): tenta o
   app instalado, abre numa janela dentro do Open ou no navegador. O Nuvio não

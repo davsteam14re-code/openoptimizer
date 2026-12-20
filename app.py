@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.22.0"
+APP_VERSION = "2.23.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -590,6 +590,41 @@ class API:
             return result
         except Exception as exc:
             return {"ok": False, "message": f"Falha na sessão de jogo: {exc}"}
+
+    def game_profiles(self) -> dict:
+        """Perfis de jogo salvos e o jogo aberto agora (somente leitura)."""
+        try:
+            return backend.game_profiles()
+        except Exception as exc:
+            return {"profiles": [], "presets": [], "current": None,
+                    "error": str(exc)}
+
+    def save_game_profile(self, exe, preset) -> dict:
+        """Salva um preset (turbo/monitor/priority) para um executável."""
+        try:
+            result = backend.save_game_profile(str(exe or ""),
+                                               str(preset or ""))
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            return {"ok": False,
+                    "message": f"Não foi possível salvar o perfil: {exc}"}
+
+    def apply_game_profile(self, exe=None) -> dict:
+        """Aplica o perfil salvo do jogo aberto (com as travas de cada ação)."""
+        if not self._begin_action("game_profile"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.apply_game_profile(str(exe) if exe else None)
+            self._add_log("OK", result.get("message", ""))
+            for step in result.get("steps", []):
+                self._add_log("INFO", step)
+            return result
+        except Exception as exc:
+            return {"ok": False,
+                    "message": f"Não foi possível aplicar o perfil: {exc}"}
+        finally:
+            self._end_action("game_profile")
 
     def network_test(self, target="8.8.8.8", count=10) -> dict:
         """Teste de perda de pacotes/jitter (ICMP) com tolerância a bloqueio."""
@@ -2598,6 +2633,28 @@ def run_selftest() -> int:
         print(f"  relatório: {stopped['message']}")
         again = backend.gaming_session("stop")
         print(f"  parar sem sessão recusado: {again['ok'] is False}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nPerfis de jogo (com backup e restauração do arquivo):")
+    try:
+        previous = backend._load_game_profiles()
+        backend._save_game_profiles({**previous, "teste-perfil.exe": "monitor"})
+        data = backend.game_profiles()
+        names = {item["exe"] for item in data["profiles"]}
+        print(f"  perfil de teste lido: {'teste-perfil.exe' in names}")
+        applied = backend.apply_game_profile("teste-perfil.exe")
+        print(f"  aplicar 'monitor': {applied['message']} ({applied['steps'][0]})")
+        try:
+            backend.apply_game_profile("nao-existe.exe")
+        except ValueError:
+            print("  perfil inexistente recusado: ok")
+        try:
+            backend.save_game_profile("teste-perfil.exe", "preset-invalido")
+        except ValueError:
+            print("  preset inválido recusado: ok")
+        backend._save_game_profiles(previous)
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

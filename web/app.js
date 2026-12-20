@@ -173,7 +173,7 @@ const PAGE_LOADERS = {
     loadOllamaModels();
     loadUpdateCache();
   },
-  jogos: () => { loadJogos(); loadGaming(); },
+  jogos: () => { loadJogos(); loadGaming(); loadGameProfiles(); },
   melhoria: loadMelhoria,
   benchmark: loadBenchmark,
 };
@@ -190,6 +190,8 @@ const ACTION_LABELS = {
   clean_browser_cache: 'Limpando…',
   network_test: 'Testando…',
   storage_scan: 'Analisando…',
+  save_game_profile: 'Salvando…',
+  apply_game_profile: 'Aplicando…',
   privacy_apply: 'Aplicando…',
   privacy_restore: 'Restaurando…',
   clean_temp: 'Limpando…',
@@ -1589,6 +1591,17 @@ async function runAction(name, button) {
       return gamingSession('start');
     case 'gaming_session_stop':
       return gamingSession('stop');
+    case 'save_game_profile': {
+      const preset = document.getElementById('game-profile-preset')?.value || 'turbo';
+      const result = await invoke('save_game_profile', ['', preset]);
+      loadGameProfiles();
+      return result;
+    }
+    case 'apply_game_profile': {
+      const result = await invoke('apply_game_profile', [button?.dataset.exe || '']);
+      loadGameProfiles();
+      return result;
+    }
     case 'network_test':
       return runNetworkTest();
     case 'storage_scan':
@@ -2389,6 +2402,31 @@ async function gamingSession(action) {
     toast(report.message, 'error');
   }
   loadGaming();
+}
+
+async function loadGameProfiles() {
+  if (!state.api) return;
+  try {
+    const data = await state.api.game_profiles();
+    const profiles = data?.profiles || [];
+    setList(
+      'game-profiles',
+      profiles.length
+        ? profiles
+            .map(
+              (item) => `<div class="info">
+                <span><strong>${esc(item.exe)}</strong> <em class="muted">${esc(item.label)}</em></span>
+                <button class="btn btn-ghost btn-xs" data-action="apply_game_profile" data-exe="${esc(item.exe)}">
+                  <span class="btn-label">Aplicar</span>
+                </button>
+              </div>`,
+            )
+            .join('')
+        : emptyBox('Nenhum perfil salvo ainda. Jogue algo e salve um preset.'),
+    );
+  } catch (error) {
+    setList('game-profiles', emptyBox(`Falha: ${error}`));
+  }
 }
 
 async function runNetworkTest() {
