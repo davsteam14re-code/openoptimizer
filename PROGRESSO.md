@@ -5,12 +5,27 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.19.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.20.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 36 (v1) — Acessibilidade e texto escalável (v2.20.0)
+
+- `aria-current="page"` no item ativo da navegação (inicial e ao clicar).
+- `:focus-visible` global (2px na cor de destaque) para botões, nav, swatches,
+  toggles, checkboxes, segs, quick actions, abas e linhas de tabela.
+- Aviso de **contraste** ao personalizar a cor das letras (calcula a razão
+  contra o fundo e avisa quando fica abaixo de 4,5:1).
+- Tamanho do texto escalável (Normal/Grande/Maior, via `zoom` do WebView,
+  salvo em `settings.json` como `text_scale`).
+- `prefers-reduced-motion` agora também remove o hover "lift".
+- Versão da barra lateral e do cartão agora vêm do backend (não ficam mais
+  desatualizadas no HTML).
+- Verificado no navegador: 24 itens de navegação, foco visível, seletor de
+  texto e aviso de contraste presentes; `node --check` e `--selftest` OK.
 
 ### Distribuição v2.19.0 — Instalador Inno Setup + atualização automática
 
@@ -242,23 +257,20 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Acessibilidade v1** (Fase 36 do directive):
+**Revisão final da rodada + release v2.20.0**:
 
-1. `aria-current`/`aria-label` nos botões de navegação e ações só de ícone.
-2. Estilo `:focus-visible` consistente em botões, links, selects e tabelas.
-3. Revisar contraste das cores novas (texto das letras personalizável tem
-   aviso quando o contraste fica baixo).
-4. Suporte a texto escalável (não travar alturas em px para textos-chave).
-5. Respeitar `prefers-reduced-motion` também nas animações novas.
-6. Autoteste sem regressão + verificação no navegador com teclado.
+1. Rodar o autoteste completo e conferir as páginas novas no navegador.
+2. Rebuild do EXE (`build_exe.ps1`) e do instalador (`build_installer.ps1`).
+3. Testar a instalação silenciosa e abrir a versão instalada.
+4. Publicar release `v2.20.0` com `Open.exe` + `OpenSetup-2.20.0.exe`.
+5. Atualizar o `version_info.txt` se necessário e commitar tudo.
 
 ## Pendências maiores (do directive)
 
-- Perfis de RAM (Balanced/Saver/Gaming/Multitasking) e detecção de vazamento.
-- Módulos CPU/GPU/gaming completos com recomendações reais.
-- Centro de restauração unificado (backups/rollback de todas as operações).
-- Otimizador automático (diagnóstico → recomendações → aprovação → relatório).
-- Modos adaptativos de qualidade visual (Ultra/Balanced/Lightweight/Minimal).
-- Tradução da interface para inglês (em etapas, decisão do usuário).
+- GPU v2: processos que mais usam GPU (hoje só a utilização total).
+- Tradução da interface para inglês (em etapas - decisão do usuário).
+- Mobile: modos adaptativos de qualidade visual no PWA (`docs/`).
+- Motor de desempenho do próprio app (lazy loading, polling adaptativo).
+- Módulos de jogos mais profundos (perfis por jogo, gargalos, relatório).
 - Pasta de rascunho duplicada `C:\Users\nunes\open-optimizer` (feita por engano)
   pode ser removida.

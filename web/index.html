@@ -258,7 +258,7 @@
 
       <div class="sidebar-footer">
         <span class="admin-badge" data-bind="admin-badge">–</span>
-        <span class="version">v2.6.0 · Windows</span>
+        <span class="version" data-bind="app-version-side">· Windows</span>
       </div>
     </aside>
 
@@ -1801,6 +1801,15 @@
                 <span>Cor das letras</span>
                 <input type="color" id="setting-text-color" value="#e8edf6" aria-label="Cor das letras">
               </label>
+              <p class="note" data-bind="text-color-warn"></p>
+              <label class="setting-row">
+                <span>Tamanho do texto</span>
+                <select id="setting-text-scale" class="select">
+                  <option value="normal">Normal</option>
+                  <option value="grande">Grande</option>
+                  <option value="maior">Maior</option>
+                </select>
+              </label>
               <label class="setting-row">
                 <span>Qualidade visual</span>
                 <select id="setting-quality" class="select">
@@ -2305,7 +2314,7 @@
                   <span class="card-icon" data-gloss="sobre" data-tone="red"></span>
                   <h3>Open</h3>
                 </div>
-                <span class="chip">v2.6.0</span>
+                <span class="chip" data-bind="app-version-chip">–</span>
               </header>
               <p class="text">
                 Utilitário de manutenção gratuito para Windows 10/11 com interface

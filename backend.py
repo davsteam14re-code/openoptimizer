@@ -1919,6 +1919,7 @@ SETTINGS_DEFAULTS = {
     "density": "confortavel",
     "glass": "leve",
     "visual_quality": "auto",
+    "text_scale": "normal",
     "virustotal_api_key": "",
     "power_backup_guid": "",
     "hydra_db_path": "",
@@ -1951,6 +1952,7 @@ REFRESH_OPTIONS = (1, 2, 5)
 DENSITY_OPTIONS = ("confortavel", "compacto")
 GLASS_OPTIONS = ("leve", "forte", "ultra")
 QUALITY_OPTIONS = ("auto", "ultra", "equilibrado", "leve", "minimo")
+TEXT_SCALE_OPTIONS = ("normal", "grande", "maior")
 
 
 def settings_path() -> Path:
@@ -1989,6 +1991,8 @@ def _normalize_settings(raw: dict | None) -> dict:
         data["glass"] = raw["glass"]
     if raw.get("visual_quality") in QUALITY_OPTIONS:
         data["visual_quality"] = raw["visual_quality"]
+    if raw.get("text_scale") in TEXT_SCALE_OPTIONS:
+        data["text_scale"] = raw["text_scale"]
     for text_key, text_limit in (
         ("virustotal_api_key", 200),
         ("power_backup_guid", 64),

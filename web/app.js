@@ -61,6 +61,7 @@ const settings = {
   density: 'confortavel',
   glass: 'leve',
   visual_quality: 'auto',
+  text_scale: 'normal',
   text_color: '',
   virustotal_api_key: '',
   virustotal_configured: false,
@@ -589,6 +590,10 @@ async function poll() {
     const limit = state.page === 'processos' ? 50 : state.page === 'memoria' ? 10 : 5;
     const [data, log] = await Promise.all([state.api.dashboard(limit), state.api.log()]);
     state.data = data;
+    if (data?.version) {
+      setText('app-version-side', `v${data.version} · Windows`);
+      setText('app-version-chip', `v${data.version}`);
+    }
     state.log = Array.isArray(log) ? log : [];
     pushHistories(data);
     renderAll();
@@ -1657,6 +1662,17 @@ function detectQuality() {
   return 'minimo';
 }
 
+function contrastRatio(hexA, hexB) {
+  const luminance = (hex) => {
+    const channels = [0, 2, 4]
+      .map((index) => parseInt(String(hex).slice(index + 1, index + 3), 16) / 255)
+      .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  };
+  const [light, dark] = [luminance(hexA), luminance(hexB)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 function applySettings() {
   const palette =
     settings.accent === 'personalizado'
@@ -1686,6 +1702,19 @@ function applySettings() {
   if (textColorInput && document.activeElement !== textColorInput) {
     textColorInput.value = settings.text_color || '#e8edf6';
   }
+  const textWarn = document.querySelector('[data-bind="text-color-warn"]');
+  if (textWarn) {
+    const ratio = contrastRatio(settings.text_color || '#e8edf6', '#0b0e14');
+    textWarn.textContent =
+      ratio < 4.5
+        ? `Atenção: contraste baixo (${ratio.toFixed(1)}:1) - o texto pode ficar difícil de ler.`
+        : `Contraste do texto: ${ratio.toFixed(1)}:1 (bom).`;
+    textWarn.classList.toggle('warn', ratio < 4.5);
+  }
+  document.body.classList.toggle('text-grande', settings.text_scale === 'grande');
+  document.body.classList.toggle('text-maior', settings.text_scale === 'maior');
+  const textScale = document.getElementById('setting-text-scale');
+  if (textScale) textScale.value = settings.text_scale;
   document.querySelectorAll('[data-setting="accent"]').forEach((element) => {
     element.classList.toggle('active', element.dataset.value === settings.accent);
   });
@@ -1811,6 +1840,9 @@ function setupSettings() {
     } else if (target.id === 'setting-quality') {
       settings.visual_quality = target.value;
       patch = { visual_quality: settings.visual_quality };
+    } else if (target.id === 'setting-text-scale') {
+      settings.text_scale = target.value;
+      patch = { text_scale: settings.text_scale };
     }
     if (!patch) return;
     applySettings();
@@ -4826,12 +4858,16 @@ function navigate(page) {
 }
 
 function setupNav() {
+  const initial = document.querySelector('.nav-item.active');
+  if (initial) initial.setAttribute('aria-current', 'page');
   document.querySelectorAll('.nav-item').forEach((button) => {
     button.addEventListener('click', () => {
       const page = button.dataset.page;
       state.page = page;
       document.querySelectorAll('.nav-item').forEach((item) => {
         item.classList.toggle('active', item === button);
+        if (item === button) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
       });
       document.querySelectorAll('.page').forEach((section) => {
         section.classList.toggle('active', section.id === `page-${page}`);
