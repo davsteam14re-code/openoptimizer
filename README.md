@@ -115,9 +115,11 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
 - **Assistente (Laren)** – o macaquinho do Open: chat com texto livre que
   responde a partir da base de conhecimento de todas as páginas, dos dados
   reais da máquina (nota, RAM, disco, processos, limpeza, segurança, VPN) e,
-  se configurado, de um modelo local via Ollama. Tem chips rápidos, histórico
-  em memória, botão "Ensina" com tour guiado pela sidebar e bolhas explicando
-  cada aba. Nada é executado sem clique.
+  se configurado, de um modelo local via Ollama. Também explica os recursos
+  novos (perfis de RAM, central de restauração, otimizador automático, GPU e
+  personalização). Tem chips rápidos, histórico em memória, botão "Ensina"
+  com tour guiado pela sidebar e bolhas explicando cada aba. Nada é executado
+  sem clique.
 
 ### Ajustes
 - **Personalização** – cor de destaque (vermelho, azul, verde, roxo, rosa,

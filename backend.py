@@ -3137,6 +3137,66 @@ _ASSISTANT_FAQ = (
         ),
         "suggestions": [],
     },
+    {
+        "key": "perfis-ram",
+        "keywords": ("perfil de ram", "perfis de ram", "perfil jogos", "perfil economia",
+                     "economia de memoria", "multitarefa", "perfil equilibrado"),
+        "text": (
+            "Os perfis de RAM ficam na página Memória: Equilibrado (só reduz o working set), "
+            "Economia (working set + lista standby + cache de arquivos, exige admin), "
+            "Jogos (protege o app em primeiro plano e ativa alto desempenho mantendo o cache "
+            "para o jogo) e Multitarefa (não mexe no app que você está usando). "
+            "Nenhum encerra processos; o resultado mostra a memória disponível antes e depois."
+        ),
+        "suggestions": [{"goto": "memoria", "label": "Abrir Memória"}],
+    },
+    {
+        "key": "restauracao",
+        "keywords": ("restaurar", "restauracao", "desfazer", "desfaco", "desfaço",
+                     "rollback", "voltar ao padrao"),
+        "text": (
+            "A Central de restauração fica na página Boost: ela lista tudo que o Open mudou e "
+            "guardou backup (efeitos visuais, plano de energia, Game Mode e inicializações em "
+            "quarentena) e restaura item por item, com confirmação. Depois de restaurar, o item "
+            "some da lista. Nada é apagado sem backup reversível."
+        ),
+        "suggestions": [{"goto": "boost", "label": "Abrir Boost"}],
+    },
+    {
+        "key": "otimizacao-automatica",
+        "keywords": ("otimizacao automatica", "recomendacao", "recomendacoes",
+                     "plano de otimizacao", "otimizar automatico"),
+        "text": (
+            "A Otimização automática fica no Dashboard e é só um plano: o Open mede RAM, "
+            "temporários, lixeira, disco, inicialização e energia, e sugere o que faz sentido "
+            "com risco e prioridade. Nada é aplicado sozinho - cada sugestão reusa uma ação "
+            "existente e você confirma antes."
+        ),
+        "suggestions": [{"goto": "dashboard", "label": "Abrir Dashboard"}],
+    },
+    {
+        "key": "gpu",
+        "keywords": ("gpu", "placa de video", "memoria de video"),
+        "text": (
+            "O cartão GPU fica na página Desempenho: mostra nome, driver, memória quando o "
+            "Windows informa e o uso da GPU pelos contadores do sistema. GPU integrada roda "
+            "bem o básico, mas limita jogos pesados; dedicada (NVIDIA/AMD/Intel Arc) aguenta "
+            "muito mais. Eu nunca instalo driver - atualize pelo site do fabricante."
+        ),
+        "suggestions": [{"goto": "desempenho", "label": "Abrir Desempenho"}],
+    },
+    {
+        "key": "estilo",
+        "keywords": ("qualidade visual", "transparencia", "transparente", "vidro",
+                     "cor das letras", "cor do app", "personalizacao"),
+        "text": (
+            "Na página Personalização você muda a cor de destaque do app, a cor das letras, a "
+            "densidade, o vidro (leve/forte/ultra transparente) e a qualidade visual "
+            "(automática, ultra, equilibrada, leve ou efeitos mínimos). Em PCs mais fracos, "
+            "'leve' ou 'mínima' deixam a interface mais rápida; as escolhas ficam salvas."
+        ),
+        "suggestions": [{"goto": "personalizacao", "label": "Abrir Personalização"}],
+    },
 )
 
 

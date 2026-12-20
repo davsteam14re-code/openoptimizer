@@ -5,12 +5,24 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.12.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.13.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 15 (v1) — Laren explica os recursos novos (v2.13.0)
+
+- 5 entradas novas na base de conhecimento da Laren (`_ASSISTANT_FAQ`):
+  perfis de RAM, central de restauração, otimizador automático, GPU e estilo
+  (cor das letras / vidro / qualidade visual), cada uma com sugestão de
+  navegação para a página certa.
+- Palavras-chave normalizadas (sem acento) e tolerantes a typo pelo motor
+  que já existia; nada de código duplicado.
+- Autoteste: 5 perguntas novas respondidas com as intenções corretas
+  (`faq:perfis-ram`, `faq:restauracao`, `faq:otimizacao-automatica`,
+  `faq:gpu`, `faq:estilo`).
 
 ### Fase 6 (v1) — Módulo GPU (v2.12.0)
 
@@ -141,16 +153,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Laren mais inteligente** (Fase 15 do directive - pedido do usuário):
+**Limpeza opcional do cache dos navegadores** (Fases 10/11 do directive):
 
-1. Ler como a base de conhecimento da Laren é montada em `backend.py`
-   (assistant_context, _assistant_reply_*).
-2. Adicionar conhecimento dos recursos novos: perfis de RAM, central de
-   restauração, otimizador automático, cartão GPU, qualidade visual e
-   cor das letras - respostas curtas e honestas.
-3. Intenções novas: "o que é o perfil jogos?", "como desfaço o boost?",
-   "minha GPU é boa?", "o que a otimização automática recomendou?".
-4. Autoteste: perguntas novas respondidas com o contexto mockado.
+1. Backend: `browser_cache_overview()` medindo caches de Chrome, Edge, Brave,
+   Opera e Firefox (por perfil, somente pastas de cache conhecidas).
+2. `clean_browser_cache(selected)` com as mesmas travas de segurança do
+   `clean_temp` (validação de raiz, não seguir links, ignorar arquivos em uso
+   ou recém-criados) e prévia obrigatória.
+3. UI: cartão na página Limpeza com tamanho por navegador, seleção e
+   confirmação (nunca automático).
+4. Autoteste: medição tolerante a máquinas sem navegador e recusa de caminho
+   fora das raízes permitidas.
 5. `python app.py --selftest`.
 
 ## Pendências maiores (do directive)

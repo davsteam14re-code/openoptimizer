@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.12.0"
+APP_VERSION = "2.13.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -2432,6 +2432,11 @@ def run_selftest() -> int:
             ("como atualizo o app?", None, "faq:atualizar"),
             ("o que é o Laren?", None, "faq:laren"),
             ("o que é a página Filmes?", None, "pagina:filmes"),
+            ("o que é o perfil jogos?", None, "faq:perfis-ram"),
+            ("como desfaço o boost?", None, "faq:restauracao"),
+            ("o que a otimização automática recomendou?", None, "faq:otimizacao-automatica"),
+            ("minha GPU é boa?", None, "faq:gpu"),
+            ("como deixo o app mais transparente?", None, "faq:estilo"),
         )
         for question, past, expected_intent in improved:
             answer = backend.assistant_answer(question, mocked, past)
