@@ -257,13 +257,15 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Revisão final da rodada + release v2.20.0**:
+**GPU v2** (Fase 6 do directive):
 
-1. Rodar o autoteste completo e conferir as páginas novas no navegador.
-2. Rebuild do EXE (`build_exe.ps1`) e do instalador (`build_installer.ps1`).
-3. Testar a instalação silenciosa e abrir a versão instalada.
-4. Publicar release `v2.20.0` com `Open.exe` + `OpenSetup-2.20.0.exe`.
-5. Atualizar o `version_info.txt` se necessário e commitar tudo.
+1. Backend: `gpu_processes(limit)` usando os contadores
+   `\GPU Engine(*)\Utilization Percentage` por instância (engtype_3D), somando
+   por PID e juntando nome do processo - tolerante quando os contadores não
+   existem (devolve lista vazia + motivo).
+2. UI: lista "Processos usando GPU" no cartão GPU da página Desempenho.
+3. Autoteste: leitura tolerante (lista vazia permitida, sem inventar dados).
+4. `python app.py --selftest`.
 
 ## Pendências maiores (do directive)
 
