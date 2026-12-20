@@ -585,6 +585,8 @@ function pushHistories(data) {
 
 async function poll() {
   if (!state.api || state.polling) return;
+  // janela escondida (minimizada/outra aba): não gasta CPU medindo o PC
+  if (document.hidden) return;
   state.polling = true;
   try {
     const limit = state.page === 'processos' ? 50 : state.page === 'memoria' ? 10 : 5;
@@ -5004,6 +5006,10 @@ function start() {
   setStatus('online', 'Conectado');
   poll();
   state.timer = setInterval(poll, Math.max(1, Number(settings.refresh_interval) || DEFAULT_INTERVAL) * 1000);
+  // ao voltar pra janela, atualiza na hora em vez de esperar o próximo ciclo
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.api) poll();
+  });
 }
 
 async function boot() {

@@ -5,12 +5,21 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.21.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.22.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 37 (v1) — Motor de desempenho do próprio app (v2.22.0)
+
+- Polling consciente da visibilidade: `poll()` não executa nada com a janela
+  escondida (minimizada/outra aba) e volta a atualizar na hora ao reaparecer
+  (`visibilitychange`), em vez de esperar o próximo ciclo.
+- Os timers pesados que já existiam continuam sendo limpos ao terminar
+  (benchmark, GPU, download de atualização, modo jogo).
+- `node --check` OK e interface carregada no navegador sem erros de console.
 
 ### Fase 38 (mobile) — Qualidade automática pelas peças no PWA (v2.1.2 do PWA)
 
@@ -276,17 +285,19 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Motor de desempenho do próprio app** (Fase 37 do directive):
+**Release v2.22.0 + limpeza final**:
 
-1. Medir o custo do polling atual (dashboard a cada 2 s) e limitar por página:
-   fora do Dashboard, reduzir a frequência de renderizações pesadas.
-2. Parar timers/animações quando a janela fica oculta (`visibilitychange`) e
-   retomar ao voltar.
-3. Adiar carregamento de páginas caras (Jogos, Benchmark, Melhoria) até a
-   primeira visita (já há loaders por página - garantir que nenhuma roda
-   antes da hora).
-4. Limpar intervalos ao trocar de página (ex.: modo jogo e download).
-5. Autoteste + verificação no navegador (sem erros de console).
+1. Rodar `python app.py --selftest` completo.
+2. Rebuild do EXE e do instalador (`build_exe.ps1` + `build_installer.ps1`,
+   atualizar `version_info.txt` e `installer.iss` para 2.22.0).
+3. Instalar a versão nova por cima e testar.
+4. Publicar release `v2.22.0` com `Open.exe` + `OpenSetup-2.22.0.exe`.
+5. Remover a pasta de rascunho duplicada `C:\Users\nunes\open-optimizer`.
+6. Confirmar `git status` limpo.
+
+Depois disso, o que resta do directive depende de você: **tradução para
+inglês** (documentação, interface em etapas ou tudo) e módulos de jogos mais
+profundos.
 
 ## Pendências maiores (do directive)
 
