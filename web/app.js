@@ -2235,6 +2235,8 @@ async function loadGpu() {
       'gpu-util-chip',
       typeof usage?.percent === 'number' ? `${usage.percent}% em uso` : 'utilização indisponível',
     );
+    const procs = await state.api.gpu_processes();
+    renderGpuProcesses(procs);
   } catch (error) {
     setList('gpu-stats', emptyBox(`Falha: ${error}`));
     setText('gpu-util-chip', 'utilização indisponível');
@@ -2256,6 +2258,20 @@ function renderGpu(info) {
         <div class="stat"><span>Memória</span><strong>${gpu.memory ? fmtBytes(gpu.memory) : '–'}</strong></div>`,
       )
       .join(''),
+  );
+}
+
+function renderGpuProcesses(result) {
+  const items = result?.items || [];
+  setList(
+    'gpu-processes',
+    items.length
+      ? items
+          .map(
+            (item) => `<div class="info"><span>${esc(item.name)} <em class="muted">PID ${esc(String(item.pid))}</em></span><strong>${item.percent}%</strong></div>`,
+          )
+          .join('')
+      : emptyBox(result?.error || 'Nenhum processo usando GPU agora.'),
   );
 }
 

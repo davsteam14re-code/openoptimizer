@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.20.0"
+APP_VERSION = "2.21.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -529,6 +529,13 @@ class API:
             return backend.gpu_utilization()
         except Exception as exc:
             return {"percent": None, "error": str(exc)}
+
+    def gpu_processes(self) -> dict:
+        """Processos que mais usam a GPU (somente leitura)."""
+        try:
+            return backend.gpu_processes()
+        except Exception as exc:
+            return {"items": [], "error": str(exc)}
 
     def cpu_info(self) -> dict:
         """CPU da máquina (somente leitura; temperatura quando suportada)."""
@@ -2464,6 +2471,11 @@ def run_selftest() -> int:
                 if usage["percent"] is not None
                 else f"indisponível ({usage['error']})"
             )
+        )
+        gpu_procs = backend.gpu_processes()
+        print(
+            f"  processos usando GPU: {len(gpu_procs['items'])}"
+            + (f" | motivo: {gpu_procs['error']}" if gpu_procs["error"] else "")
         )
         cpu = backend.cpu_info()
         print(

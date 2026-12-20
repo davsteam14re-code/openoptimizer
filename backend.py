@@ -7749,6 +7749,64 @@ def cpu_info() -> dict:
     }
 
 
+def gpu_processes(limit: int = 6) -> dict:
+    """Processos que mais usam a GPU pelos contadores do Windows.
+
+    Somente leitura; devolve lista vazia + motivo quando os contadores
+    não existem (nada é inventado).
+    """
+    script = (
+        "try { "
+        "$samples = (Get-Counter '\\GPU Engine(*)\\Utilization Percentage' "
+        "-MaxSamples 1 -ErrorAction Stop).CounterSamples; "
+        "$byPid = @{}; "
+        "foreach ($s in $samples) { "
+        "if ($s.InstanceName -notmatch 'engtype_3D') { continue }; "
+        "if ($s.InstanceName -match 'pid_(\\d+)') { "
+        "$procId = [int]$Matches[1]; "
+        "if (-not $byPid.ContainsKey($procId)) { $byPid[$procId] = 0.0 }; "
+        "$byPid[$procId] += $s.CookedValue } }; "
+        "$rows = foreach ($key in $byPid.Keys) { "
+        "$proc = Get-Process -Id $key -ErrorAction SilentlyContinue; "
+        "[pscustomobject]@{ pid = $key; "
+        "name = $(if ($proc) { $proc.ProcessName } else { \"PID $key\" }); "
+        "percent = [math]::Round($byPid[$key], 1) } }; "
+        "$rows | Sort-Object percent -Descending | ConvertTo-Json -Compress "
+        "} catch { '' }"
+    )
+    try:
+        result = _run_hidden(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            timeout=20,
+        )
+        text = _decode_output(result.stdout).strip()
+    except OSError as exc:
+        return {"items": [], "error": f"Falha ao consultar a GPU: {exc}"}
+    if not text:
+        return {"items": [], "error": "Contadores de GPU indisponíveis nesta máquina."}
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {"items": [], "error": "Resposta inesperada dos contadores de GPU."}
+    if isinstance(data, dict):
+        data = [data]
+    items = []
+    for raw in data if isinstance(data, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            percent = round(float(raw.get("percent") or 0), 1)
+        except (TypeError, ValueError):
+            percent = 0.0
+        items.append({
+            "pid": raw.get("pid"),
+            "name": raw.get("name") or "?",
+            "percent": percent,
+        })
+    items.sort(key=lambda item: item["percent"], reverse=True)
+    return {"items": items[:limit], "error": None}
+
+
 def _cpu_generation(name: str) -> dict:
     """Estimativa por padrões do nome (documentada, não é dado oficial)."""
     lowered = (name or "").lower()

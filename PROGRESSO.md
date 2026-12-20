@@ -5,12 +5,20 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.20.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.21.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 6 (v2) — Processos usando GPU (v2.21.0)
+
+- `backend.gpu_processes(limit)`: lê `\GPU Engine(*)\Utilization Percentage`
+  (engtype 3D), soma por PID, junta o nome do processo e ordena por uso.
+  Lista vazia + motivo quando os contadores não existem (nada inventado).
+- API `gpu_processes`; lista "Processos usando GPU" no cartão GPU.
+- Autoteste: leitura tolerante (lista vazia permitida).
 
 ### Fase 36 (v1) — Acessibilidade e texto escalável (v2.20.0)
 
@@ -257,15 +265,15 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**GPU v2** (Fase 6 do directive):
+**Modos adaptativos de qualidade no mobile** (Fase 38 no PWA `docs/`):
 
-1. Backend: `gpu_processes(limit)` usando os contadores
-   `\GPU Engine(*)\Utilization Percentage` por instância (engtype_3D), somando
-   por PID e juntando nome do processo - tolerante quando os contadores não
-   existem (devolve lista vazia + motivo).
-2. UI: lista "Processos usando GPU" no cartão GPU da página Desempenho.
-3. Autoteste: leitura tolerante (lista vazia permitida, sem inventar dados).
-4. `python app.py --selftest`.
+1. `docs/style.css`: classes `quality-ultra` / `quality-equilibrado` /
+   `quality-leve` / `quality-minimo` (blur, sombras e animações).
+2. `docs/app.js`: detecção por `hardwareConcurrency`/`deviceMemory` e respeito
+   ao modo "potato" que já existe; classe aplicada no body.
+3. Persistir a escolha em localStorage (com opção automática).
+4. Seletor simples na página de configurações/guia do mobile.
+5. Verificar no navegador embutido (sem erros de console) e checar `node --check`.
 
 ## Pendências maiores (do directive)
 

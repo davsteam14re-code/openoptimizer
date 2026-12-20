@@ -62,9 +62,9 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
   confirmação dupla + lista negra. A lista atualiza a cada ~2 s com cache no
   backend.
 - **Desempenho** – resolução e taxa de atualização do monitor, cartões de GPU
-  (nome, driver, memória quando o Windows informa e utilização pelos
-  contadores de GPU quando existem) e de CPU (núcleos, frequência, uso e
-  temperatura quando o sensor é exposto), plano de energia, Game Mode e
+  (nome, driver, memória quando o Windows informa, utilização e processos que
+  mais usam a GPU pelos contadores do sistema) e de CPU (núcleos, frequência,
+  uso e temperatura quando o sensor é exposto), plano de energia, Game Mode e
   prioridade alta para processos com janela visível.
 - **Boost** – modo desempenho da interface (desliga vidro/animações) com
   medição de FPS por `requestAnimationFrame` antes/depois e ganho em %;
