@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.10.0"
+APP_VERSION = "2.11.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -515,6 +515,13 @@ class API:
             return {"ok": False, "message": message}
         finally:
             self._end_action("restore_item")
+
+    def auto_optimize_plan(self) -> dict:
+        """Plano de otimização automática (somente leitura, nada é aplicado)."""
+        try:
+            return backend.auto_optimize_plan()
+        except Exception as exc:
+            return {"recommendations": [], "count": 0, "error": str(exc)}
 
     def clean_temp(self) -> dict:
         """Remove apenas o conteúdo de %TEMP% e C:\\Windows\\Temp."""
@@ -2289,6 +2296,26 @@ def run_selftest() -> int:
             backend.restore_center_item("nao-existe")
         except ValueError:
             print("  item inválido recusado: ok")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nOtimizador automático (somente leitura):")
+    try:
+        plan = backend.auto_optimize_plan()
+        print(f"  resumo: {plan['summary']}")
+        seen = set()
+        for rec in plan["recommendations"]:
+            seen.add(rec["id"])
+            print(
+                f"    [{rec['priority']}] {rec['title']:<24} "
+                f"risco {rec['risk']:<6} ação {rec['action']}"
+            )
+        print(f"  ids únicos: {len(seen) == plan['count']}")
+        print(
+            "  ações válidas: "
+            f"{all(rec['action'] in backend.AUTO_ACTIONS for rec in plan['recommendations'])}"
+        )
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

@@ -2118,6 +2118,111 @@ def restore_center_item(item_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Otimizador automático: plano somente leitura com recomendações
+# ---------------------------------------------------------------------------
+AUTO_ACTIONS = ("free_ram", "clean_temp", "empty_trash", "set_high_performance", "goto")
+
+
+def auto_optimize_plan() -> dict:
+    """Analisa o PC e sugere otimizações priorizadas (NUNCA aplica nada).
+
+    Cada recomendação aponta para uma ação que já existe na interface e só
+    roda depois de aprovada pelo usuário.
+    """
+    recommendations: list[dict] = []
+
+    def add(rec_id, title, detail, action, page, risk, impact):
+        if action not in AUTO_ACTIONS:
+            raise ValueError(f"Ação fora do plano: {action!r}")
+        priority = {"alto": 5, "medio": 3, "baixo": 1}[impact]
+        priority += {"baixo": 1, "medio": 0, "alto": -1}[risk]
+        recommendations.append({
+            "id": rec_id,
+            "title": title,
+            "detail": detail,
+            "action": action,
+            "page": page,
+            "risk": risk,
+            "impact": impact,
+            "priority": max(1, min(5, priority)),
+        })
+
+    try:
+        vm = psutil.virtual_memory()
+        if vm.percent >= 70:
+            add("ram", "Liberar RAM",
+                f"{format_percent(vm.percent)} da RAM em uso "
+                f"({format_bytes(vm.available)} disponíveis).",
+                "free_ram", "memoria", "baixo",
+                "alto" if vm.percent >= 85 else "medio")
+    except Exception:
+        pass
+
+    try:
+        junk = sum(folder["size"] for folder in temp_overview())
+        if junk >= 300 * MB:
+            add("temp", "Limpar temporários",
+                f"{format_bytes(junk)} em arquivos temporários.",
+                "clean_temp", "limpeza", "baixo",
+                "alto" if junk >= 1024 * MB else "medio")
+    except Exception:
+        pass
+
+    try:
+        size, items = recycle_bin_info()
+        if size >= 100 * MB:
+            add("trash", "Esvaziar a lixeira",
+                f"{format_bytes(size)} em {items} item(ns).",
+                "empty_trash", "limpeza", "medio", "medio")
+    except Exception:
+        pass
+
+    try:
+        disks = list_disks()
+        worst = max(disks, key=lambda disk: disk.percent, default=None)
+        if worst is not None and worst.percent >= 85:
+            add("disk", "Disco quase cheio",
+                f"{worst.mountpoint} com {format_percent(worst.percent)} usado "
+                f"({format_bytes(worst.free)} livres).",
+                "goto", "limpeza", "baixo", "alto")
+    except Exception:
+        pass
+
+    try:
+        count = len(startup_entries())
+        if count > 5:
+            add("startup", "Revisar inicialização",
+                f"{count} programas abrem junto com o Windows.",
+                "goto", "inicializacao", "medio", "medio")
+    except Exception:
+        pass
+
+    try:
+        plan = power_plan()
+        if str(plan.get("guid") or "").lower() != _HIGH_PERFORMANCE_GUID:
+            add("power", "Plano de energia",
+                f"Plano atual: {plan.get('name') or '?'}. O alto desempenho "
+                "evita economias agressivas de energia.",
+                "set_high_performance", "desempenho", "baixo", "baixo")
+    except Exception:
+        pass
+
+    recommendations.sort(key=lambda rec: rec["priority"], reverse=True)
+    summary = (
+        f"{len(recommendations)} recomendação(ões) - a mais urgente: "
+        f"{recommendations[0]['title']}."
+        if recommendations
+        else "Nada urgente agora: o PC está em boa forma."
+    )
+    return {
+        "recommendations": recommendations,
+        "count": len(recommendations),
+        "summary": summary,
+        "admin": is_admin(),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Assistente do Open: respostas a partir dos dados reais (regras locais)
 # ---------------------------------------------------------------------------
 # O motor de regras é determinístico e testável: recebe a pergunta + um

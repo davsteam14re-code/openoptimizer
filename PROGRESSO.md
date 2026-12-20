@@ -5,12 +5,26 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.10.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.11.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 14 (v1) — Otimizador automático somente leitura (v2.11.0)
+
+- `backend.auto_optimize_plan()`: analisa RAM, temporários, lixeira, disco,
+  inicialização e plano de energia e devolve recomendações priorizadas com
+  risco/impacto. **Nunca aplica nada** - cada item aponta para uma ação que já
+  existe (`free_ram`, `clean_temp`, `empty_trash`, `set_high_performance`,
+  `goto`) e a lista de ações válidas é validada (`AUTO_ACTIONS`).
+- API `auto_optimize_plan` em `app.py` (somente leitura).
+- UI: cartão "Otimização automática" no Dashboard com botão "Analisar de novo";
+  o botão Aplicar reusa o fluxo confirmado de cada ação, e "Abrir" navega com
+  `data-goto`.
+- Carrega ao abrir o app (`boot`) e ao entrar no Dashboard (`PAGE_LOADERS`).
+- Autoteste: plano gerado, ids únicos e ações válidas.
 
 ### Fase 13 (parcial) — Central de restauração unificada (v2.10.0)
 
@@ -114,17 +128,16 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Otimizador automático** (Fase 14 do directive), em etapas conservadoras:
+**Módulo GPU** (Fase 6 do directive) em etapas honestas:
 
-1. Backend: `auto_optimize_plan()` que só LÊ o estado (RAM, disco, inicialização,
-   pontuação) e devolve recomendações priorizadas com risco e ganho esperado.
-2. Nada é aplicado sem aprovação: a lista de recomendações vira botões que
-   reutilizam as ações já existentes (limpar temporários, liberar RAM,
-   desativar entrada de inicialização etc.).
-3. UI: cartão "Otimização automática" no Dashboard com o plano e
-   "Aplicar selecionadas" (com confirmação).
-4. Autoteste: o plano é gerado e as recomendações têm ids válidos.
-5. `python app.py --selftest` + verificação visual no navegador.
+1. Backend: `gpu_info()` com nome, fabricante, memória dedicada/compartilhada
+   e driver via CIM/Win32_VideoController (sem inventar sensores).
+2. Utilização da GPU quando disponível (contadores de desempenho
+   `\GPU Engine(*)\Utilization Percentage`) e "indisponível" quando não.
+3. UI: página Desempenho com cartão de GPU (Intel/NVIDIA/AMD/integrada).
+4. Recomendações compatíveis com o hardware real (reusar a lógica de Melhoria).
+5. Autoteste com tolerância a máquinas sem GPU dedicada.
+6. `python app.py --selftest` + verificação no navegador.
 
 ## Pendências maiores (do directive)
 

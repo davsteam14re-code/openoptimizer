@@ -29,6 +29,9 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
 - **Pontuação de desempenho** (0-100) com histórico em barras e botão de reanálise.
 - **Perfil da pontuação**: radar ("roda") de 6 eixos desenhado em canvas.
 - **Ações rápidas** clicáveis: liberar memória, limpeza, otimizar rede e diagnóstico.
+- **Otimização automática** – plano somente leitura com recomendações
+  priorizadas (RAM, temporários, lixeira, disco, inicialização e energia);
+  cada sugestão reusa uma ação existente da interface e exige confirmação.
 - **Ao vivo**: CPU, memória, disco e ping com anéis SVG animados, sparklines em
   canvas e valores textuais (ex.: `6,2 GB / 7,7 GB`).
 - Unidades, lixeira, temporários, miniaturas, top processos e log de atividades.

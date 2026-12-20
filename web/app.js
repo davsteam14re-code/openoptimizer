@@ -151,6 +151,7 @@ const PAGE_META = {
 };
 
 const PAGE_LOADERS = {
+  dashboard: loadAutoPlan,
   desempenho: loadPerformance,
   boost: loadBoost,
   rede: loadNetwork,
@@ -180,6 +181,7 @@ const ACTION_LABELS = {
   clear_file_cache: 'Limpando cache…',
   apply_ram_profile: 'Aplicando perfil…',
   restore_item: 'Restaurando…',
+  auto_plan: 'Analisando…',
   clean_temp: 'Limpando…',
   flush_dns: 'Limpando DNS…',
   clean_thumbnails: 'Limpando…',
@@ -1543,6 +1545,8 @@ async function runAction(name, button) {
       if (settings.confirm_destructive && !window.confirm(CONFIRMS.restore_item())) return;
       return invoke(name, [id], { reload: loadBoost });
     }
+    case 'auto_plan':
+      return loadAutoPlan();
     case 'reanalyze': {
       const result = await invoke(name, []);
       if (result) state.lastScore = null;
@@ -2747,6 +2751,46 @@ function restoreRow(item) {
       <span class="btn-label">Restaurar</span>
     </button>
   </div>`;
+}
+
+async function loadAutoPlan() {
+  if (!state.api) return;
+  setList('auto-plan', skeletonLines(3));
+  try {
+    const plan = await state.api.auto_optimize_plan();
+    renderAutoPlan(plan);
+  } catch (error) {
+    setList('auto-plan', emptyBox(`Falha: ${error}`));
+  }
+}
+
+function renderAutoPlan(plan) {
+  const recommendations = plan?.recommendations || [];
+  if (!recommendations.length) {
+    setList('auto-plan', emptyBox(plan?.summary || 'Nada urgente agora.'));
+    return;
+  }
+  setList(
+    'auto-plan',
+    recommendations
+      .map((rec) => {
+        const control =
+          rec.action === 'goto'
+            ? `data-goto="${esc(rec.page)}"`
+            : `data-action="${esc(rec.action)}"`;
+        return `<div class="info">
+          <span>
+            <strong>${esc(rec.title)}</strong>
+            <span class="chip">${esc(rec.risk)} risco</span>
+            <em class="muted">${esc(rec.detail)}</em>
+          </span>
+          <button class="btn btn-ghost btn-xs" ${control}>
+            <span class="btn-label">${rec.action === 'goto' ? 'Abrir' : 'Aplicar'}</span>
+          </button>
+        </div>`;
+      })
+      .join(''),
+  );
 }
 
 /* -------------------------------------------------------------- assistente */
@@ -4569,6 +4613,7 @@ async function boot() {
     }
     applySettings();
     start();
+    loadAutoPlan();
     return true;
   } finally {
     state.booting = false;
