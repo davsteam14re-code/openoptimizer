@@ -14,17 +14,17 @@ continuar daqui.
 
 ### Fase B (mobile) — PWA com toque, animações e vidro ajustado
 
+- O PWA atual é `docs/` no repositório (v2.1.0, publicado no GitHub Pages);
+  a pasta local `OpenOptimizer-Mobile` está desatualizada (v1.1.0) e não deve
+  ser usada como fonte.
 - Feedback de toque: vibração curta quando suportada (`navigator.vibrate`) +
   estado `.pressed` nos botões/abas/links (com `:active` no CSS).
 - Entrada escalonada dos cartões (`card-in`) e transições de pressão.
 - Vidro um pouco mais transparente (`--glass-bg` 0.60 → 0.54) e blur
   reduzido em telas estreitas (≤ 370 px).
-- Alvos de toque ≥ 44 px nas abas, `touch-action: manipulation` e
-  `scroll-behavior: smooth`.
-- Service worker atualizado (`CACHE_NAME` → `openoptimizer-mobile-v1.1.0`).
-- `docs/` (publicação no GitHub Pages) sincronizado com a versão nova do PWA.
-- Verificado no navegador embutido: páginas Início e Internet renderizam sem
-  erros de console.
+- Alvos de toque ≥ 44 px nas abas e `touch-action: manipulation`.
+- Service worker atualizado (`CACHE_NAME` → `openoptimizer-mobile-v2.1.1`).
+- Verificado no navegador embutido: renderiza sem erros de console.
 
 ### Fase A4/A13/A39 (parcial) — RAM + vidro + personalização + animações
 
@@ -58,7 +58,7 @@ continuar daqui.
   labels/confirmações das novas ações)
 - `web/style.css` (vidro ultra, hover lift mais forte, animações de entrada)
 - `docs/index.html`, `docs/app.js`, `docs/style.css`, `docs/sw.js`
-  (PWA mobile publicado no GitHub Pages, sincronizado com a versão nova)
+  (PWA mobile publicado no GitHub Pages: toque, animações e vidro - v2.1.1)
 - `README.md` (recursos novos documentados)
 
 ## Testes realizados
