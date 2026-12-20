@@ -12,6 +12,20 @@ continuar daqui.
 
 ## Fases concluídas
 
+### Fase B (mobile) — PWA com toque, animações e vidro ajustado
+
+- Feedback de toque: vibração curta quando suportada (`navigator.vibrate`) +
+  estado `.pressed` nos botões/abas/links (com `:active` no CSS).
+- Entrada escalonada dos cartões (`card-in`) e transições de pressão.
+- Vidro um pouco mais transparente (`--glass-bg` 0.60 → 0.54) e blur
+  reduzido em telas estreitas (≤ 370 px).
+- Alvos de toque ≥ 44 px nas abas, `touch-action: manipulation` e
+  `scroll-behavior: smooth`.
+- Service worker atualizado (`CACHE_NAME` → `openoptimizer-mobile-v1.1.0`).
+- `docs/` (publicação no GitHub Pages) sincronizado com a versão nova do PWA.
+- Verificado no navegador embutido: páginas Início e Internet renderizam sem
+  erros de console.
+
 ### Fase A4/A13/A39 (parcial) — RAM + vidro + personalização + animações
 
 - **Memória (estilo Mem Reduct, seguro):**
@@ -43,6 +57,8 @@ continuar daqui.
 - `web/app.js` (persistência e aplicação de `text_color`, classes de vidro,
   labels/confirmações das novas ações)
 - `web/style.css` (vidro ultra, hover lift mais forte, animações de entrada)
+- `docs/index.html`, `docs/app.js`, `docs/style.css`, `docs/sw.js`
+  (PWA mobile publicado no GitHub Pages, sincronizado com a versão nova)
 - `README.md` (recursos novos documentados)
 
 ## Testes realizados
@@ -56,13 +72,16 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-Evoluir o **app mobile** (`C:\Users\nunes\OneDrive\Documentos\Área de Trabalho\OpenOptimizer-Mobile`,
-PWA com `app.js`/`index.html`/`style.css`) com o mesmo sistema:
+**Perfis de RAM na página Memória** (Balanced / Memory Saver / Gaming /
+Multitasking / Custom) em `backend.py` + `app.py` + `web/index.html`:
 
-1. Cor das letras + ajustes de vidro no mobile.
-2. Feedback de toque (press animations) e animações de entrada.
-3. Revisar responsividade e alvos de toque.
-4. Publicar as duas versões e atualizar README/Release.
+1. Definir os perfis como presets de ações seguras (ex.: Saver = liberar
+   working sets + standby; Gaming = não limpar cache de arquivos).
+2. Endpoint `apply_ram_profile(name)` com resultado antes → depois.
+3. UI: seletor de perfil no cartão Memória com descrição honesta de cada um.
+4. Detecção simples de possível vazamento: processo cujo RSS cresce em N
+   amostras seguidas (somente aviso, nada é encerrado).
+5. Rodar `python app.py --selftest` e testar a interface no navegador.
 
 ## Pendências maiores (do directive)
 

@@ -1,7 +1,7 @@
 /* OpenOptimizer Mobile - service worker (cache-first, versão no nome do cache) */
 'use strict';
 
-const CACHE_NAME = 'openoptimizer-mobile-v2.1.0';
+const CACHE_NAME = 'openoptimizer-mobile-v1.1.0';
 
 const PRECACHE = [
   './',
