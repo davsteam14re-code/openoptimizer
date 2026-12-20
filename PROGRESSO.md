@@ -229,12 +229,15 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Build e release do EXE v2.18.0** (para você ter o app atualizado de verdade):
+**Acessibilidade v1** (Fase 36 do directive):
 
-1. Atualizar `version_info.txt` para 2.18.0.
-2. Rodar `.\build_exe.ps1` e conferir que `dist\Open.exe` abre.
-3. Criar release `v2.18.0` no GitHub com o `Open.exe` anexado.
-4. Verificar `gh release view v2.18.0` com o asset publicado.
+1. `aria-current`/`aria-label` nos botões de navegação e ações só de ícone.
+2. Estilo `:focus-visible` consistente em botões, links, selects e tabelas.
+3. Revisar contraste das cores novas (texto das letras personalizável tem
+   aviso quando o contraste fica baixo).
+4. Suporte a texto escalável (não travar alturas em px para textos-chave).
+5. Respeitar `prefers-reduced-motion` também nas animações novas.
+6. Autoteste sem regressão + verificação no navegador com teclado.
 
 ## Pendências maiores (do directive)
 
