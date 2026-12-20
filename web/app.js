@@ -160,7 +160,7 @@ const PAGE_LOADERS = {
   disco: loadStorageHealth,
   apps: loadApps,
   sistema: loadSystem,
-  debloat: loadDebloat,
+  debloat: () => { loadDebloat(); loadPrivacy(); },
   atualizacoes: loadUpdates,
   inicializacao: loadStartup,
   seguranca: loadSecurity,
@@ -189,6 +189,8 @@ const ACTION_LABELS = {
   clean_browser_cache: 'Limpando…',
   network_test: 'Testando…',
   storage_scan: 'Analisando…',
+  privacy_apply: 'Aplicando…',
+  privacy_restore: 'Restaurando…',
   clean_temp: 'Limpando…',
   flush_dns: 'Limpando DNS…',
   clean_thumbnails: 'Limpando…',
@@ -290,6 +292,10 @@ const CONFIRMS = {
     'Restaurar este item ao estado anterior?\n\nA ação desfaz uma alteração feita pelo Open e remove o backup correspondente.',
   clean_browser_cache: (selected) =>
     `Limpar o cache de ${selected.join(', ')}?\n\nSó pastas de cache conhecidas são tocadas; perfis, senhas e favoritos ficam intactos. Sites podem abrir um pouco mais devagar na próxima visita.`,
+  privacy_apply: (id) =>
+    `Aplicar o ajuste de privacidade "${id}"?\n\nOs valores atuais são salvos em backup e dá para restaurar depois.`,
+  privacy_restore: (id) =>
+    `Restaurar os valores anteriores de "${id}"?`,
   clean_temp: () => {
     const temp = state.data?.temp;
     const paths = temp?.folders?.length
@@ -1577,6 +1583,14 @@ async function runAction(name, button) {
       return runNetworkTest();
     case 'storage_scan':
       return scanStorageFolders();
+    case 'privacy_apply':
+    case 'privacy_restore': {
+      const id = button?.dataset.id || '';
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS[name]?.(id) || `${name === 'privacy_apply' ? 'Aplicar' : 'Restaurar'} "${id}"?`)) return;
+      const result = await invoke(name, [id]);
+      loadPrivacy();
+      return result;
+    }
     case 'reanalyze': {
       const result = await invoke(name, []);
       if (result) state.lastScore = null;
@@ -2433,6 +2447,36 @@ async function scanStorageFolders() {
     );
   } catch (error) {
     setList('storage-folders', emptyBox(`Falha: ${error}`));
+  }
+}
+
+async function loadPrivacy() {
+  if (!state.api) return;
+  setList('privacy-list', skeletonLines(3));
+  try {
+    const items = await state.api.privacy_status();
+    setList(
+      'privacy-list',
+      (items || []).length
+        ? items
+            .map(
+              (item) => `<div class="info">
+                <span>
+                  <strong>${esc(item.name)}</strong>
+                  <span class="chip">${item.disabled ? 'aplicado' : 'padrão'}</span>
+                  ${item.backed_up ? '<span class="chip">backup</span>' : ''}
+                  <em class="muted">${esc(item.description)}</em>
+                </span>
+                <button class="btn btn-ghost btn-xs" data-action="${item.disabled ? 'privacy_restore' : 'privacy_apply'}" data-id="${esc(item.id)}">
+                  <span class="btn-label">${item.disabled ? 'Restaurar' : 'Aplicar'}</span>
+                </button>
+              </div>`,
+            )
+            .join('')
+        : emptyBox('Nada mapeado.'),
+    );
+  } catch (error) {
+    setList('privacy-list', emptyBox(`Falha: ${error}`));
   }
 }
 

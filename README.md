@@ -84,7 +84,9 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
 - **Sistema** – fabricante, modelo, CPU, placa-mãe, BIOS, versão do Windows,
   tempo ligado e vídeo (somente leitura).
 - **Debloat** – pacotes Appx opcionais do usuário (somente leitura; nada é
-  desinstalado).
+  desinstalado). A página também tem os ajustes de **privacidade reversíveis**
+  (apps em segundo plano, ID de publicidade, dicas do Windows e histórico de
+  atividades) com backup em %APPDATA%\OtimizadorPC e restauração pela central.
 - **CT Debloat** – guia da ferramenta CTT WinUtil (Chris Titus Tech): aviso de
   risco, tutorial das abas Install/Tweaks/Features/Update, checklist persistido
   e botão para criar ponto de restauração. O Open **nunca** executa o script:

@@ -2331,6 +2331,143 @@ def _reg_write(hive, subkey: str, name: str, kind: int, value) -> None:
         winreg.SetValueEx(key, name, 0, kind, value)
 
 
+# ---------------------------------------------------------------------------
+# Privacidade: ajustes reversíveis com backup
+# ---------------------------------------------------------------------------
+PRIVACY_BACKUP_PATH = settings_path().parent / "privacy_backup.json"
+
+PRIVACY_TWEAKS = (
+    {
+        "id": "background_apps",
+        "name": "Apps em segundo plano",
+        "description": "Impede que apps da Store continuem rodando em segundo plano.",
+        "values": [
+            {"subkey": r"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications",
+             "name": "GlobalUserDisabled", "off": 1, "on": 0},
+        ],
+    },
+    {
+        "id": "ads_id",
+        "name": "ID de publicidade",
+        "description": "Desliga o identificador usado para anúncios personalizados.",
+        "values": [
+            {"subkey": r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
+             "name": "Enabled", "off": 0, "on": 1},
+        ],
+    },
+    {
+        "id": "tips",
+        "name": "Dicas e sugestões do Windows",
+        "description": "Desliga anúncios e sugestões dentro do Windows.",
+        "values": [
+            {"subkey": r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
+             "name": "SubscribedContent-338389Enabled", "off": 0, "on": 1},
+            {"subkey": r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
+             "name": "SystemPaneSuggestionsEnabled", "off": 0, "on": 1},
+        ],
+    },
+    {
+        "id": "activity",
+        "name": "Histórico de atividades",
+        "description": "Para de registrar o que você abriu para o Timeline.",
+        "values": [
+            {"subkey": r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+             "name": "Start_TrackDocs", "off": 0, "on": 1},
+        ],
+    },
+)
+
+
+def _load_privacy_backup() -> dict:
+    try:
+        return json.loads(PRIVACY_BACKUP_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_privacy_backup(data: dict) -> None:
+    PRIVACY_BACKUP_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PRIVACY_BACKUP_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _privacy_tweak(tweak_id: str) -> dict:
+    tweak = next((item for item in PRIVACY_TWEAKS if item["id"] == tweak_id), None)
+    if tweak is None:
+        raise ValueError(f"Ajuste de privacidade desconhecido: {tweak_id!r}")
+    return tweak
+
+
+def privacy_status() -> list[dict]:
+    """Estado de cada ajuste de privacidade (somente leitura)."""
+    winreg = _winreg()
+    backup = _load_privacy_backup()
+    items = []
+    for tweak in PRIVACY_TWEAKS:
+        states = []
+        for value in tweak["values"]:
+            current = _reg_read(winreg.HKEY_CURRENT_USER, value["subkey"],
+                                value["name"])
+            if not current["exists"]:
+                states.append(False)  # sem valor = padrão do Windows (ligado)
+            else:
+                states.append(int(current["value"] or 0) == int(value["off"]))
+        items.append({
+            "id": tweak["id"],
+            "name": tweak["name"],
+            "description": tweak["description"],
+            "disabled": all(states),
+            "backed_up": tweak["id"] in backup,
+        })
+    return items
+
+
+def privacy_apply(tweak_id: str) -> dict:
+    """Aplica um ajuste de privacidade guardando os valores anteriores."""
+    tweak = _privacy_tweak(tweak_id)
+    winreg = _winreg()
+    backup = _load_privacy_backup()
+    if tweak_id not in backup:
+        saved = []
+        for value in tweak["values"]:
+            current = _reg_read(winreg.HKEY_CURRENT_USER, value["subkey"],
+                                value["name"])
+            saved.append({**value, **current})
+        backup[tweak_id] = saved
+        _save_privacy_backup(backup)
+    for value in tweak["values"]:
+        _reg_write(winreg.HKEY_CURRENT_USER, value["subkey"], value["name"],
+                   winreg.REG_DWORD, int(value["off"]))
+    return {"ok": True, "message": f"{tweak['name']}: desativado.",
+            "items": privacy_status()}
+
+
+def privacy_restore(tweak_id: str) -> dict:
+    """Desfaz um ajuste de privacidade usando o backup."""
+    tweak = _privacy_tweak(tweak_id)
+    backup = _load_privacy_backup()
+    saved = backup.get(tweak_id)
+    if not saved:
+        raise ValueError(f"Não há backup do ajuste: {tweak_id!r}")
+    winreg = _winreg()
+    for entry in saved:
+        if entry.get("exists"):
+            _reg_write(winreg.HKEY_CURRENT_USER, entry["subkey"],
+                       entry["name"], int(entry.get("type") or winreg.REG_DWORD),
+                       entry.get("value"))
+        else:
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, entry["subkey"],
+                                    0, winreg.KEY_SET_VALUE) as key:
+                    winreg.DeleteValue(key, entry["name"])
+            except OSError:
+                pass
+    backup.pop(tweak_id, None)
+    _save_privacy_backup(backup)
+    return {"ok": True,
+            "message": f"{tweak['name']}: valores anteriores restaurados.",
+            "items": privacy_status()}
+
+
 def boost_system_status() -> dict:
     """Estado atual dos ajustes do Boost do sistema (somente leitura)."""
     winreg = _winreg()
@@ -2476,6 +2613,15 @@ def restore_center_status() -> dict:
             "detail": "backup: " + ", ".join(parts),
             "admin": False,
         })
+    for tweak_id in _load_privacy_backup():
+        name = next((item["name"] for item in PRIVACY_TWEAKS
+                     if item["id"] == tweak_id), tweak_id)
+        items.append({
+            "id": f"privacy:{tweak_id}",
+            "name": f"Privacidade: {name}",
+            "detail": "valores anteriores em backup",
+            "admin": False,
+        })
     for entry in quarantined_entries():
         origin = str(entry.get("origin", ""))
         name = str(entry.get("name", ""))
@@ -2493,6 +2639,8 @@ def restore_center_item(item_id: str) -> dict:
     item_id = str(item_id or "")
     if item_id == "boost":
         return boost_system_restore()
+    if item_id.startswith("privacy:"):
+        return privacy_restore(item_id.split(":", 1)[1])
     if item_id.startswith("startup:"):
         parts = item_id.split(":", 2)
         if len(parts) == 3 and parts[1] and parts[2]:

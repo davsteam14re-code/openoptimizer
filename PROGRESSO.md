@@ -5,12 +5,25 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.17.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.18.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 8 (v1) — Privacidade reversível com backup e integração à central (v2.18.0)
+
+- `backend.PRIVACY_TWEAKS`: apps em segundo plano, ID de publicidade, dicas e
+  sugestões do Windows e histórico de atividades (valores HKCU).
+- `privacy_status()` (somente leitura), `privacy_apply(id)` (guarda os
+  valores anteriores em `privacy_backup.json` antes de mudar) e
+  `privacy_restore(id)` (volta tudo ou recria/remove a chave como era).
+- A Central de restauração lista `privacy:<id>` e restaura junto do Boost.
+- API `privacy_status` / `privacy_apply` / `privacy_restore`; cartão na página
+  Debloat com estado, chips (aplicado/backup) e botões.
+- Autoteste: 4 ajustes mapeados e estados lidos; aplicar/restaurar item
+  inválido recusado (nada é alterado no teste).
 
 ### Fase 10 (v2) — Armazenamento: saúde do disco e maiores pastas (v2.17.0)
 
@@ -216,19 +229,12 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Privacidade e serviços v1** (Fase 8 do directive) - cada item reversível e
-integrado à central de restauração:
+**Build e release do EXE v2.18.0** (para você ter o app atualizado de verdade):
 
-1. Backend: lista de ajustes de privacidade reversíveis com check/aplicar/
-   desfazer e backup: histórico de atividades, dicas e anúncios do Windows,
-   apps em segundo plano (BackgroundAccessApplications), ID de publicidade.
-   Telemetria (DiagTrack) já existe nos ajustes manuais - não duplicar.
-2. Todos com backup em %APPDATA%\OtimizadorPC e entrada na central de
-   restauração.
-3. UI: cartão na página Debloat (ou página própria "Privacidade") com estado
-   atual e botões.
-4. Autoteste: leitura do estado e recusa de item desconhecido (nada alterado).
-5. `python app.py --selftest`.
+1. Atualizar `version_info.txt` para 2.18.0.
+2. Rodar `.\build_exe.ps1` e conferir que `dist\Open.exe` abre.
+3. Criar release `v2.18.0` no GitHub com o `Open.exe` anexado.
+4. Verificar `gh release view v2.18.0` com o asset publicado.
 
 ## Pendências maiores (do directive)
 

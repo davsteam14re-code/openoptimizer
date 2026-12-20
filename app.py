@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.17.0"
+APP_VERSION = "2.18.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -627,6 +627,33 @@ class API:
         except Exception as exc:
             return {"root": str(root or ""), "items": [], "partial": False,
                     "error": str(exc)}
+
+    def privacy_status(self) -> list:
+        """Estado dos ajustes de privacidade reversíveis (somente leitura)."""
+        try:
+            return backend.privacy_status()
+        except Exception as exc:
+            return [{"id": "erro", "name": "Falha ao ler privacidade",
+                     "description": str(exc), "disabled": None,
+                     "backed_up": False}]
+
+    def privacy_apply(self, tweak_id) -> dict:
+        """Aplica um ajuste de privacidade com backup dos valores anteriores."""
+        try:
+            result = backend.privacy_apply(str(tweak_id or ""))
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            return {"ok": False, "message": f"Não foi possível aplicar: {exc}"}
+
+    def privacy_restore(self, tweak_id) -> dict:
+        """Restaura os valores anteriores de um ajuste de privacidade."""
+        try:
+            result = backend.privacy_restore(str(tweak_id or ""))
+            self._add_log("OK", result.get("message", ""))
+            return result
+        except Exception as exc:
+            return {"ok": False, "message": f"Não foi possível restaurar: {exc}"}
 
     def auto_optimize_plan(self) -> dict:
         """Plano de otimização automática (somente leitura, nada é aplicado)."""
@@ -2489,6 +2516,28 @@ def run_selftest() -> int:
             backend.restore_center_item("nao-existe")
         except ValueError:
             print("  item inválido recusado: ok")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nPrivacidade (somente leitura):")
+    try:
+        items = backend.privacy_status()
+        print(f"  {len(items)} ajuste(s) mapeado(s)")
+        for item in items[:4]:
+            state = (
+                "aplicado" if item["disabled"]
+                else ("padrão" if item["disabled"] is False else "?")
+            )
+            print(f"    {item['name']:<32} {state}")
+        for call, label in (
+            (backend.privacy_apply, "aplicar"),
+            (backend.privacy_restore, "restaurar"),
+        ):
+            try:
+                call("nao-existe")
+            except ValueError:
+                print(f"  {label} item inválido recusado: ok")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")
