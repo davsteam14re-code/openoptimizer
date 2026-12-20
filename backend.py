@@ -1245,6 +1245,118 @@ def ping_stats(samples: int = 3, timeout: float = 0.8) -> dict:
     }
 
 
+_PING_HISTORY: list[dict] = []
+
+
+def packet_loss_test(target: str = "8.8.8.8", count: int = 10) -> dict:
+    """Perda de pacotes e jitter via ping do sistema (ICMP).
+
+    Tolera bloqueio de ICMP: devolve ``ok=False`` com o motivo real em
+    ``error`` em vez de inventar números.
+    """
+    target = str(target or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9.\-]+", target) or len(target) > 253:
+        raise ValueError(f"Alvo inválido: {target!r}")
+    count = max(4, min(int(count or 10), 20))
+    try:
+        result = _run_hidden(
+            ["ping", "-n", str(count), "-w", "1000", target],
+            timeout=count * 2 + 10,
+        )
+    except OSError as exc:
+        raise OSError(f"Não foi possível executar o ping: {exc}") from exc
+    text = _decode_output(result.stdout) + "\n" + _decode_output(result.stderr)
+
+    sent = received = lost = None
+    match = re.search(
+        r"(?:Enviados|Sent)\s*=\s*(\d+)[^\d]+(?:Recebidos|Received)\s*=\s*(\d+)"
+        r"[^\d]+(?:Perdidos|Lost)\s*=\s*(\d+)",
+        text,
+    )
+    if match:
+        sent, received, lost = (int(value) for value in match.groups())
+
+    times = [
+        float(value.replace(",", "."))
+        for value in re.findall(r"(?:tempo|time)[=<]([\d,\.]+)\s*ms", text,
+                               re.IGNORECASE)
+    ]
+
+    if sent is None:
+        return {
+            "ok": False,
+            "target": target,
+            "error": "O ping não respondeu - o ICMP pode estar bloqueado "
+                     "nesta rede ou no alvo.",
+            "packet_loss": None,
+            "jitter": None,
+            "samples": [],
+        }
+
+    packet_loss = round(lost / sent * 100, 1) if sent else None
+    jitter = None
+    if len(times) >= 2:
+        diffs = [abs(b - a) for a, b in zip(times, times[1:])]
+        jitter = round(sum(diffs) / len(diffs), 1)
+    entry = {
+        "ok": True,
+        "target": target,
+        "sent": sent,
+        "received": received,
+        "lost": lost,
+        "packet_loss": packet_loss,
+        "min_ms": round(min(times), 1) if times else None,
+        "max_ms": round(max(times), 1) if times else None,
+        "avg_ms": round(sum(times) / len(times), 1) if times else None,
+        "jitter": jitter,
+        "samples": [round(value, 1) for value in times[:20]],
+        "error": None,
+    }
+    _PING_HISTORY.append({
+        key: entry[key]
+        for key in ("target", "packet_loss", "jitter", "avg_ms", "min_ms", "max_ms")
+    })
+    del _PING_HISTORY[:-10]
+    return entry
+
+
+def ping_history() -> list[dict]:
+    """Últimos testes de rede, do mais recente para o mais antigo."""
+    return list(reversed(_PING_HISTORY))
+
+
+def network_recommendations(result: dict) -> list[str]:
+    """Dicas honestas a partir de um teste - nada de prometer ping menor."""
+    result = result if isinstance(result, dict) else {}
+    if result.get("error"):
+        return [
+            "Sem resposta: o ICMP pode estar bloqueado aqui. Tente outro "
+            "alvo ou confira a conexão no navegador."
+        ]
+    tips: list[str] = []
+    loss = result.get("packet_loss")
+    jitter = result.get("jitter")
+    avg = result.get("avg_ms")
+    if isinstance(loss, (int, float)) and loss > 0:
+        tips.append(
+            f"Perda de {loss}%: Wi-Fi instável ou rota congestionada - "
+            "prefira cabo e reinicie o roteador."
+        )
+    if isinstance(jitter, (int, float)) and jitter > 30:
+        tips.append(
+            f"Jitter alto ({jitter} ms): pode travar jogos e chamadas "
+            "mesmo com ping médio bom."
+        )
+    if isinstance(avg, (int, float)) and avg > 100:
+        tips.append(
+            "Ping médio alto: servidor distante ou rede carregada - "
+            "teste outro alvo para comparar."
+        )
+    if not tips:
+        tips.append("Rede saudável neste alvo: sem perda e jitter baixo.")
+    return tips
+
+
 # ---------------------------------------------------------------------------
 # Rede: cache DNS
 # ---------------------------------------------------------------------------

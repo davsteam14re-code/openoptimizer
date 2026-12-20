@@ -156,7 +156,7 @@ const PAGE_LOADERS = {
   limpeza: loadBrowserCache,
   desempenho: loadPerformance,
   boost: loadBoost,
-  rede: loadNetwork,
+  rede: () => { loadNetwork(); loadNetworkHistory(); },
   apps: loadApps,
   sistema: loadSystem,
   debloat: loadDebloat,
@@ -186,6 +186,7 @@ const ACTION_LABELS = {
   auto_plan: 'Analisando…',
   browser_cache_scan: 'Analisando…',
   clean_browser_cache: 'Limpando…',
+  network_test: 'Testando…',
   clean_temp: 'Limpando…',
   flush_dns: 'Limpando DNS…',
   clean_thumbnails: 'Limpando…',
@@ -1570,6 +1571,8 @@ async function runAction(name, button) {
       return gamingSession('start');
     case 'gaming_session_stop':
       return gamingSession('stop');
+    case 'network_test':
+      return runNetworkTest();
     case 'reanalyze': {
       const result = await invoke(name, []);
       if (result) state.lastScore = null;
@@ -2315,6 +2318,55 @@ async function gamingSession(action) {
     toast(report.message, 'error');
   }
   loadGaming();
+}
+
+async function runNetworkTest() {
+  if (!state.api) return;
+  const target = document.getElementById('network-target')?.value || '8.8.8.8';
+  setList('network-test', skeletonLines(2));
+  const result = await invoke('network_test', [target, 10]);
+  if (!result) {
+    setList('network-test', emptyBox('Teste cancelado.'));
+    return;
+  }
+  const rows = [];
+  if (result.ok) {
+    rows.push(['Perda de pacotes', `${result.packet_loss}% (${result.lost}/${result.sent})`]);
+    rows.push(['Média / mín / máx', `${result.avg_ms} / ${result.min_ms} / ${result.max_ms} ms`]);
+    rows.push(['Jitter', `${result.jitter ?? '–'} ms`]);
+  } else {
+    rows.push(['Resultado', result.error || 'sem resposta']);
+  }
+  const tips = (result.tips || [])
+    .map((tip) => `<div class="info"><span><strong>Dica</strong> <em class="muted">${esc(tip)}</em></span></div>`)
+    .join('');
+  setList(
+    'network-test',
+    rows.map(([label, value]) => `<div class="info"><span>${esc(label)}</span><strong>${esc(String(value))}</strong></div>`).join('') + tips,
+  );
+  loadNetworkHistory();
+}
+
+async function loadNetworkHistory() {
+  if (!state.api) return;
+  try {
+    const history = await state.api.network_history();
+    setList(
+      'network-history',
+      (history || []).length
+        ? history
+            .map(
+              (entry) => `<div class="info">
+                <span><strong>${esc(entry.target)}</strong></span>
+                <em class="muted">média ${entry.avg_ms ?? '–'} ms · mín ${entry.min_ms ?? '–'} · máx ${entry.max_ms ?? '–'} · perda ${entry.packet_loss ?? '–'}% · jitter ${entry.jitter ?? '–'} ms</em>
+              </div>`,
+            )
+            .join('')
+        : emptyBox('Nenhum teste ainda nesta sessão.'),
+    );
+  } catch (error) {
+    // histórico é secundário: falha silenciosa
+  }
 }
 
 function adapterRow(adapter) {

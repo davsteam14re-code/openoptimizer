@@ -73,7 +73,8 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
   **Central de restauração** reúne tudo que pode ser desfeito (Boost do
   sistema e inicializações em quarentena) com restauração item por item.
 - **Rede** – adaptadores ativos (nome, IPv4, MAC, velocidade), DNS atual,
-  latência TCP e limpeza de cache DNS.
+  latência TCP, limpeza de cache DNS e teste de perda de pacotes/jitter via
+  ICMP com histórico e dicas honestas (sem prometer ping menor).
 
 ### Sistema
 - **Disco** – todas as unidades fixas e removíveis com total, usado, livre e %.

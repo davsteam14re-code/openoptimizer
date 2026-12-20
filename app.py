@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.15.0"
+APP_VERSION = "2.16.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -583,6 +583,35 @@ class API:
             return result
         except Exception as exc:
             return {"ok": False, "message": f"Falha na sessão de jogo: {exc}"}
+
+    def network_test(self, target="8.8.8.8", count=10) -> dict:
+        """Teste de perda de pacotes/jitter (ICMP) com tolerância a bloqueio."""
+        if not self._begin_action("network_test"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.packet_loss_test(str(target or "8.8.8.8"),
+                                              int(count or 10))
+            result["tips"] = backend.network_recommendations(result)
+            self._add_log(
+                "OK" if result.get("ok") else "AVISO",
+                f"Rede {result['target']}: " + (
+                    "sem resposta (ICMP bloqueado?)" if not result.get("ok")
+                    else f"perda {result['packet_loss']}%, jitter "
+                         f"{result['jitter']} ms, média {result['avg_ms']} ms"),
+            )
+            return result
+        except Exception as exc:
+            return {"ok": False, "error": str(exc),
+                    "message": f"Falha no teste de rede: {exc}"}
+        finally:
+            self._end_action("network_test")
+
+    def network_history(self) -> list:
+        """Histórico curto dos testes de rede (média/mín/máx)."""
+        try:
+            return backend.ping_history()
+        except Exception:
+            return []
 
     def auto_optimize_plan(self) -> dict:
         """Plano de otimização automática (somente leitura, nada é aplicado)."""
@@ -2048,6 +2077,25 @@ def run_selftest() -> int:
             print(f"  {backend.flush_dns()}")
         except OSError as exc:
             print(f"  AVISO ao limpar o cache DNS: {exc}")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nDiagnóstico de rede v2 (alvo local):")
+    try:
+        local = backend.packet_loss_test("127.0.0.1", 4)
+        print(
+            f"  127.0.0.1: perda {local['packet_loss']}% | jitter {local['jitter']} ms | "
+            f"média {local['avg_ms']} ms | mín {local['min_ms']} | máx {local['max_ms']}"
+        )
+        tips = backend.network_recommendations(local)
+        print(f"  recomendações: {len(tips)} ({tips[0][:60]})")
+        history = backend.ping_history()
+        print(f"  histórico: {len(history)} teste(s)")
+        try:
+            backend.packet_loss_test("alvo invalido!!", 4)
+        except ValueError:
+            print("  alvo inválido recusado: ok")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

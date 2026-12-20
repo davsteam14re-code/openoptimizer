@@ -5,12 +5,26 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.15.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.16.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 12 (v2) — Diagnóstico de rede: perda de pacotes, jitter e histórico (v2.16.0)
+
+- `backend.packet_loss_test(target, count)`: ping do próprio Windows,
+  contando perda, jitter, média/mín/máx; alvo validado (recusa caracteres
+  estranhos) e tolerante a bloqueio de ICMP (`ok=False` + motivo real).
+- `backend.ping_history()`: histórico em memória dos últimos 10 testes.
+- `backend.network_recommendations(result)`: dicas honestas (perda, jitter,
+  ping alto) - sem prometer ping menor.
+- API `network_test` / `network_history` com log e trava de concorrência.
+- UI: cartão na página Rede com alvo selecionável (Google/Cloudflare/este PC),
+  resultado detalhado, dicas e histórico.
+- Autoteste: alvo local 127.0.0.1 medido, dicas geradas, histórico gravado e
+  alvo inválido recusado.
 
 ### Fase 7 (v1) — Modo jogo com monitoramento e relatório (v2.15.0)
 
@@ -189,17 +203,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Diagnóstico de rede v2** (Fase 12 do directive):
+**Otimizador de armazenamento v2** (Fase 10 do directive):
 
-1. Backend: teste de perda de pacotes (ICMP via `ping` do sistema com N
-   amostras, contando respostas perdidas) e jitter; tolerante a bloqueio
-   de ICMP (mostra o motivo real).
-2. Histórico curto em memória dos últimos testes com média/mín/máx.
-3. Recomendações contextuais honestas (DNS lento, perda alta, servidor
-   distante etc.) sem prometer redução de ping.
-4. UI: cartão na página Rede com botões de teste, barra de progresso e
-   histórico.
-5. Autoteste com alvo local (127.0.0.1) e alvo inválido recusado.
+1. Backend: `storage_health()` com `Get-PhysicalDisk`/`Get-StorageReliabilityCounter`
+   (temperatura, horas ligado, erros) quando disponível, e tipo de disco
+   (SSD/NVMe/HDD) com "indisponível" honesto quando não.
+2. `largest_folders(root, limit)` somente leitura: maiores subpastas da pasta
+   do usuário (sem entrar em Downloads/Documentos sem permissão explícita).
+3. UI: cartão na página Disco com saúde, tipo e maiores pastas (com botão para
+   abrir o local).
+4. Nada é apagado por esse módulo: só a limpeza existente remove arquivos.
+5. Autoteste tolerante (máquina sem contador SMART).
 6. `python app.py --selftest`.
 
 ## Pendências maiores (do directive)

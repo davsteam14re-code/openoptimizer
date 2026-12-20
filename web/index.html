@@ -1120,6 +1120,30 @@
               </header>
               <p class="text">A latência é medida abrindo uma conexão TCP curta até servidores públicos (1.1.1.1 e 8.8.8.8). Redes que bloqueiam essa saída aparecem como "sem conexão" mesmo com internet funcionando.</p>
             </article>
+
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="rede" data-tone="green"></span>
+                  <h3>Diagnóstico de perda de pacotes</h3>
+                </div>
+                <span class="chip">ICMP</span>
+              </header>
+              <div class="toolbar">
+                <select id="network-target" class="select" aria-label="Alvo do teste">
+                  <option value="8.8.8.8">Google (8.8.8.8)</option>
+                  <option value="1.1.1.1">Cloudflare (1.1.1.1)</option>
+                  <option value="127.0.0.1">Este PC (127.0.0.1)</option>
+                </select>
+                <button class="btn btn-primary" data-action="network_test">
+                  <span class="btn-label">Testar 10 pacotes</span>
+                </button>
+              </div>
+              <div class="info-grid" data-list="network-test"></div>
+              <p class="muted">Histórico recente</p>
+              <div class="stack" data-list="network-history"></div>
+              <p class="note">Mede perda, jitter e média com o ping do próprio Windows. Redes que bloqueiam ICMP aparecem como sem resposta - é diagnóstico, não promessa de ping menor.</p>
+            </article>
           </div>
         </section>
 
