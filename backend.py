@@ -1535,6 +1535,7 @@ SETTINGS_DEFAULTS = {
     "show_ping": True,
     "density": "confortavel",
     "glass": "leve",
+    "visual_quality": "auto",
     "virustotal_api_key": "",
     "power_backup_guid": "",
     "hydra_db_path": "",
@@ -1566,6 +1567,7 @@ ACCENT_OPTIONS = (
 REFRESH_OPTIONS = (1, 2, 5)
 DENSITY_OPTIONS = ("confortavel", "compacto")
 GLASS_OPTIONS = ("leve", "forte", "ultra")
+QUALITY_OPTIONS = ("auto", "ultra", "equilibrado", "leve", "minimo")
 
 
 def settings_path() -> Path:
@@ -1602,6 +1604,8 @@ def _normalize_settings(raw: dict | None) -> dict:
         data["density"] = raw["density"]
     if raw.get("glass") in GLASS_OPTIONS:
         data["glass"] = raw["glass"]
+    if raw.get("visual_quality") in QUALITY_OPTIONS:
+        data["visual_quality"] = raw["visual_quality"]
     for text_key, text_limit in (
         ("virustotal_api_key", 200),
         ("power_backup_guid", 64),

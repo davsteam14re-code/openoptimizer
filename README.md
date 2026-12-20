@@ -117,7 +117,8 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
 - **Personalização** – cor de destaque (vermelho, azul, verde, roxo, rosa,
   laranja, amarelo, ciano, verde-água ou uma cor personalizada pelo seletor de
   cor via variável CSS), cor das letras da interface, densidade
-  (confortável/compacto) e intensidade do vidro (leve/forte/ultra), persistidas
+  (confortável/compacto), intensidade do vidro (leve/forte/ultra) e qualidade
+  visual (automática/ultra/equilibrada/leve/efeitos mínimos), persistidas
   em `%APPDATA%\OtimizadorPC\settings.json`.
 - **Configurações** – intervalo de atualização (1/2/5 s), confirmação antes de
   ações destrutivas, mostrar ping, plano de energia e exportação do relatório

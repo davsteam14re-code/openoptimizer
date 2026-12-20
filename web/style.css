@@ -2291,3 +2291,21 @@ body.hide-ping [data-card="ping"] { display: none; }
 }
 
 .profile-row .muted { margin-right: 2px; }
+
+/* ------------------------------------------------- qualidade visual adaptativa */
+body.quality-ultra { --glass-blur: 24px; }
+body.quality-ultra .card:hover { transform: translateY(-6px); }
+
+body.quality-leve { --glass-blur: 8px; --glass-bg: rgba(17, 21, 31, 0.70); }
+body.quality-leve .card:hover { transform: translateY(-2px); }
+
+body.quality-minimo { --glass-blur: 0px; --glass-bg: #11151f; }
+body.quality-minimo *,
+body.quality-minimo *::before,
+body.quality-minimo *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation: none !important;
+  transition: none !important;
+}
+body.quality-minimo .card:hover { transform: none; }

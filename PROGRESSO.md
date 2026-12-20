@@ -5,12 +5,23 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.8.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.9.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 38 (parcial) — qualidade visual adaptativa (v2.9.0)
+
+- Configuração `visual_quality` (auto/ultra/equilibrado/leve/minimo) validada
+  em `backend.QUALITY_OPTIONS` e persistida.
+- `detectQuality()` em `app.js` usa `hardwareConcurrency` + `deviceMemory`
+  para o modo automático.
+- Classes `quality-*` no CSS: ultra reforça blur e hover; leve reduz blur e
+  hover; mínimo desliga blur, animações e transições.
+- Seletor "Qualidade visual" na Personalização.
+- `python app.py --selftest` → OK.
 
 ### Fase A4 (RAM) — perfis de RAM + possível vazamento (v2.8.0)
 
@@ -90,15 +101,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Modos adaptativos de qualidade visual** (Ultra Glass / Balanced Glass /
-Lightweight Glass / Minimal Effects) no desktop:
+**Centro de Restauração unificado** (Fase 13 do directive):
 
-1. CSS: classes `quality-ultra`/`quality-balanced`/`quality-light`/
-   `quality-minimal` ajustando blur, sombras e animações.
-2. JS: detector simples (hardwareConcurrency/deviceMemory) + escolha manual
-   nas Configurações; modo "minimal" desliga animações e blur.
-3. Backend: nova configuração `visual_quality` persistida e validada.
-4. Renderizar no navegador e rodar `python app.py --selftest`.
+1. Inventariar os backups que os módulos já gravam
+   (`%APPDATA%\OtimizadorPC\game_mode_backup.json`, `power_backup_guid`,
+   backup de efeitos visuais do Boost, quarentena de inicialização).
+2. Backend: `restore_center_status()` lendo cada fonte e `restore_item(id)`
+   executando a reversão segura de cada uma.
+3. UI: página com a lista de itens revertíveis, valor anterior/atual,
+   botão "Restaurar" com confirmação e resultado.
+4. Autoteste cobrindo leitura do estado e recusa de item desconhecido.
+5. `python app.py --selftest` + teste manual da página.
 
 ## Pendências maiores (do directive)
 

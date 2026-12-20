@@ -60,6 +60,7 @@ const settings = {
   show_ping: true,
   density: 'confortavel',
   glass: 'leve',
+  visual_quality: 'auto',
   text_color: '',
   virustotal_api_key: '',
   virustotal_configured: false,
@@ -1588,13 +1589,21 @@ async function runAction(name, button) {
 }
 
 /* -------------------------------------------------------------- configurações */
+function detectQuality() {
+  const cores = navigator.hardwareConcurrency || 4;
+  const memory = navigator.deviceMemory || 4;
+  if (cores >= 8 && memory >= 8) return 'ultra';
+  if (cores >= 4 && memory >= 4) return 'equilibrado';
+  if (cores >= 2) return 'leve';
+  return 'minimo';
+}
+
 function applySettings() {
   const palette =
     settings.accent === 'personalizado'
       ? paletteFromHex(settings.accent_custom)
       : ACCENTS[settings.accent] || ACCENTS.vermelho;
-  const root = document.documentElement.style;
-  root.setProperty('--accent', palette.accent);
+  const root = document.documentElement.style;  root.setProperty('--accent', palette.accent);
   root.setProperty('--accent-hover', palette.hover);
   root.setProperty('--accent-deep', palette.deep);
   root.setProperty('--accent-soft', palette.soft);
@@ -1606,6 +1615,12 @@ function applySettings() {
   document.body.classList.toggle('glass-strong', settings.glass === 'forte');
   document.body.classList.toggle('glass-ultra', settings.glass === 'ultra');
   document.body.classList.toggle('glass-light', settings.glass === 'leve');
+  const quality = settings.visual_quality === 'auto' ? detectQuality() : settings.visual_quality;
+  ['ultra', 'equilibrado', 'leve', 'minimo'].forEach((mode) => {
+    document.body.classList.toggle(`quality-${mode}`, quality === mode);
+  });
+  const qualitySelect = document.getElementById('setting-quality');
+  if (qualitySelect) qualitySelect.value = settings.visual_quality;
   if (settings.text_color) root.setProperty('--text', settings.text_color);
   else root.removeProperty('--text');
   const textColorInput = document.getElementById('setting-text-color');
@@ -1734,6 +1749,9 @@ function setupSettings() {
     } else if (target.id === 'setting-text-color') {
       settings.text_color = target.value;
       patch = { text_color: settings.text_color };
+    } else if (target.id === 'setting-quality') {
+      settings.visual_quality = target.value;
+      patch = { visual_quality: settings.visual_quality };
     }
     if (!patch) return;
     applySettings();
