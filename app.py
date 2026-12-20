@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.16.0"
+APP_VERSION = "2.17.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -612,6 +612,21 @@ class API:
             return backend.ping_history()
         except Exception:
             return []
+
+    def storage_health(self) -> dict:
+        """Saúde/tipo dos discos físicos (SMART quando disponível)."""
+        try:
+            return backend.storage_health()
+        except Exception as exc:
+            return {"disks": [], "error": str(exc)}
+
+    def largest_folders(self, root=None) -> dict:
+        """Maiores pastas de um diretório (padrão %LOCALAPPDATA%), somente leitura."""
+        try:
+            return backend.largest_folders(root)
+        except Exception as exc:
+            return {"root": str(root or ""), "items": [], "partial": False,
+                    "error": str(exc)}
 
     def auto_optimize_plan(self) -> dict:
         """Plano de otimização automática (somente leitura, nada é aplicado)."""
@@ -1955,6 +1970,25 @@ def run_selftest() -> int:
                 f"livre {backend.format_bytes(disk.free):>9} | "
                 f"{backend.format_percent(disk.percent):>6} ({kind})"
             )
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nArmazenamento (somente leitura):")
+    try:
+        health = backend.storage_health()
+        print(f"  discos físicos: {len(health['disks'])}")
+        for disk in health["disks"][:4]:
+            print(
+                f"    {str(disk['name'])[:34]:<34} {disk['media'] or '?'} "
+                f"{disk['bus'] or ''} | saúde {disk['health'] or '?'} | "
+                f"{disk['temperature'] or '?'} °C"
+            )
+        folders = backend.largest_folders(limit=4, budget_seconds=2)
+        print(f"  maiores pastas em {folders['root']}:")
+        for item in folders["items"]:
+            print(f"    {backend.format_bytes(item['size']):>10}  {item['name']}")
+        print(f"  varredura parcial (orçamento de tempo): {folders['partial']}")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

@@ -749,6 +749,79 @@ def gaming_session(action: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Armazenamento: saúde dos discos físicos e maiores pastas (somente leitura)
+# ---------------------------------------------------------------------------
+def storage_health() -> dict:
+    """Saúde e tipo dos discos físicos (SMART quando o Windows expõe)."""
+    script = (
+        "$disks = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object { "
+        "$r = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; "
+        "[pscustomobject]@{ friendly = $_.FriendlyName; media = [string]$_.MediaType; "
+        "bus = [string]$_.BusType; size = [double]$_.Size; health = [string]$_.HealthStatus; "
+        "temperature = $r.Temperature; powerOnHours = $r.PowerOnHours; "
+        "readErrors = $r.ReadErrorsTotal; writeErrors = $r.WriteErrorsTotal; wear = $r.Wear } }); "
+        "$disks | ConvertTo-Json -Compress"
+    )
+    try:
+        data = _powershell_json(script, timeout=60) or []
+    except OSError as exc:
+        return {"disks": [], "error": str(exc)}
+    if isinstance(data, dict):
+        data = [data]
+    disks = []
+    for raw in data if isinstance(data, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        disks.append({
+            "name": raw.get("friendly"),
+            "media": raw.get("media"),
+            "bus": raw.get("bus"),
+            "size": int(raw.get("size") or 0),
+            "health": raw.get("health"),
+            "temperature": raw.get("temperature"),
+            "power_on_hours": raw.get("powerOnHours"),
+            "read_errors": raw.get("readErrors"),
+            "write_errors": raw.get("writeErrors"),
+            "wear": raw.get("wear"),
+        })
+    return {"disks": disks, "error": None}
+
+
+def largest_folders(root: str | None = None, limit: int = 6,
+                    budget_seconds: float = 8.0) -> dict:
+    """Maiores subpastas de um diretório, com orçamento de tempo.
+
+    Padrão: %LOCALAPPDATA% (dados de apps) - nunca documentos pessoais.
+    Somente leitura: nada é apagado.
+    """
+    root_path = Path(root or os.environ.get("LOCALAPPDATA") or "")
+    deadline = time.monotonic() + max(1.0, float(budget_seconds))
+    try:
+        children = [child for child in root_path.iterdir() if child.is_dir()]
+    except OSError:
+        return {"root": str(root_path), "items": [], "partial": False}
+    entries = []
+    partial = False
+    for child in children:
+        if time.monotonic() > deadline:
+            partial = True
+            break
+        try:
+            if child.is_symlink():
+                continue
+        except OSError:
+            continue
+        size, files = dir_size(str(child), deadline=deadline)
+        if time.monotonic() > deadline:
+            partial = True
+        entries.append({"name": child.name, "path": str(child),
+                        "size": size, "files": files})
+    entries.sort(key=lambda item: item["size"], reverse=True)
+    return {"root": str(root_path), "items": entries[:limit],
+            "partial": partial}
+
+
+# ---------------------------------------------------------------------------
 # Discos e processos
 # ---------------------------------------------------------------------------
 @dataclass
@@ -927,15 +1000,18 @@ def _is_reparse_point(entry: os.DirEntry) -> bool:
         return True
 
 
-def dir_size(path: str) -> tuple[int, int]:
+def dir_size(path: str, deadline: float | None = None) -> tuple[int, int]:
     """Soma o tamanho dos arquivos de uma pasta: (bytes, arquivos).
 
-    Nunca segue symlinks/junctions.
+    Nunca segue symlinks/junctions. ``deadline`` (time.monotonic) limita
+    a varredura em pastas gigantes.
     """
     total = 0
     files = 0
     stack = [path]
     while stack:
+        if deadline is not None and time.monotonic() > deadline:
+            break
         current = stack.pop()
         try:
             with os.scandir(current) as entries:

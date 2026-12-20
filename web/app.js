@@ -157,6 +157,7 @@ const PAGE_LOADERS = {
   desempenho: loadPerformance,
   boost: loadBoost,
   rede: () => { loadNetwork(); loadNetworkHistory(); },
+  disco: loadStorageHealth,
   apps: loadApps,
   sistema: loadSystem,
   debloat: loadDebloat,
@@ -187,6 +188,7 @@ const ACTION_LABELS = {
   browser_cache_scan: 'Analisando…',
   clean_browser_cache: 'Limpando…',
   network_test: 'Testando…',
+  storage_scan: 'Analisando…',
   clean_temp: 'Limpando…',
   flush_dns: 'Limpando DNS…',
   clean_thumbnails: 'Limpando…',
@@ -1573,6 +1575,8 @@ async function runAction(name, button) {
       return gamingSession('stop');
     case 'network_test':
       return runNetworkTest();
+    case 'storage_scan':
+      return scanStorageFolders();
     case 'reanalyze': {
       const result = await invoke(name, []);
       if (result) state.lastScore = null;
@@ -2366,6 +2370,69 @@ async function loadNetworkHistory() {
     );
   } catch (error) {
     // histórico é secundário: falha silenciosa
+  }
+}
+
+async function loadStorageHealth() {
+  if (!state.api) return;
+  setList('storage-health', skeletonLines(3));
+  try {
+    const health = await state.api.storage_health();
+    const disks = health?.disks || [];
+    if (!disks.length) {
+      setList('storage-health', emptyBox(health?.error || 'Sem informações de disco físico.'));
+      return;
+    }
+    setList(
+      'storage-health',
+      disks
+        .map(
+          (disk) => `<div class="disk">
+            <div class="disk-head">
+              <span class="disk-name">${esc(disk.name || 'Disco')}</span>
+              <span class="disk-pct">${esc(disk.media || '?')}${disk.bus ? ` · ${esc(disk.bus)}` : ''}</span>
+            </div>
+            <div class="disk-meta">
+              <span>Saúde: ${esc(disk.health || '?')}</span>
+              <span>Temperatura: ${disk.temperature != null ? `${disk.temperature} °C` : '–'}</span>
+              <span>Horas ligado: ${disk.power_on_hours ?? '–'}</span>
+              <span>Erros leitura/escrita: ${disk.read_errors ?? '–'}/${disk.write_errors ?? '–'}</span>
+            </div>
+          </div>`,
+        )
+        .join(''),
+    );
+  } catch (error) {
+    setList('storage-health', emptyBox(`Falha: ${error}`));
+  }
+}
+
+async function scanStorageFolders() {
+  if (!state.api) return;
+  setList('storage-folders', skeletonLines(3));
+  setText('storage-folders-total', '–');
+  try {
+    const result = await state.api.largest_folders(null);
+    const items = result?.items || [];
+    setText(
+      'storage-folders-total',
+      result?.partial ? 'parcial' : fmtBytes(items.reduce((sum, item) => sum + (item.size || 0), 0)),
+    );
+    setList(
+      'storage-folders',
+      items.length
+        ? items
+            .map(
+              (item) => `<div class="info">
+                <span><strong>${esc(item.name)}</strong> <em class="muted">${item.files} arquivo(s)</em></span>
+                <span class="chip">${fmtBytes(item.size)}</span>
+              </div>`,
+            )
+            .join('')
+        : emptyBox(result?.error || 'Nada encontrado.'),
+    );
+  } catch (error) {
+    setList('storage-folders', emptyBox(`Falha: ${error}`));
   }
 }
 

@@ -720,6 +720,34 @@
               </header>
               <div class="stack" data-list="disks-full"></div>
             </article>
+
+            <article class="card span-7">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="disco" data-tone="green"></span>
+                  <h3>Saúde do disco</h3>
+                </div>
+                <span class="chip">SMART quando disponível</span>
+              </header>
+              <div class="stack" data-list="storage-health"></div>
+            </article>
+
+            <article class="card span-5">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="folder" data-tone="amber"></span>
+                  <h3>Maiores pastas</h3>
+                </div>
+                <span class="chip" data-bind="storage-folders-total">–</span>
+              </header>
+              <div class="stack" data-list="storage-folders"></div>
+              <div class="card-actions">
+                <button class="btn btn-ghost" data-action="storage_scan">
+                  <span class="btn-label">Analisar %LOCALAPPDATA%</span>
+                </button>
+              </div>
+              <p class="note">Só lê nomes e tamanhos (dados de apps, nunca documentos pessoais). Nada é apagado.</p>
+            </article>
           </div>
         </section>
 

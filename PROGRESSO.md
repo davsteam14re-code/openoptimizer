@@ -5,12 +5,25 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.16.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.17.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 10 (v2) — Armazenamento: saúde do disco e maiores pastas (v2.17.0)
+
+- `backend.storage_health()`: Get-PhysicalDisk/Get-StorageReliabilityCounter
+  (tipo, barramento, saúde, temperatura, horas ligado, erros,
+  desgaste) com "indisponível" honesto quando o contador não existe.
+- `backend.largest_folders(root, limit, budget_seconds)`: maiores subpastas
+  (padrão %LOCALAPPDATA%, nunca documentos pessoais) com orçamento de tempo
+  (`dir_size(deadline=...)`) e marcação de varredura parcial. Somente leitura.
+- API `storage_health` / `largest_folders`; UI na página Disco com cartões de
+  saúde e maiores pastas.
+- Autoteste: WD SN740 SSD NVMe Healthy detectado; maiores pastas listadas;
+  varredura parcial sinalizada quando estoura o orçamento.
 
 ### Fase 12 (v2) — Diagnóstico de rede: perda de pacotes, jitter e histórico (v2.16.0)
 
@@ -203,18 +216,19 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Otimizador de armazenamento v2** (Fase 10 do directive):
+**Privacidade e serviços v1** (Fase 8 do directive) - cada item reversível e
+integrado à central de restauração:
 
-1. Backend: `storage_health()` com `Get-PhysicalDisk`/`Get-StorageReliabilityCounter`
-   (temperatura, horas ligado, erros) quando disponível, e tipo de disco
-   (SSD/NVMe/HDD) com "indisponível" honesto quando não.
-2. `largest_folders(root, limit)` somente leitura: maiores subpastas da pasta
-   do usuário (sem entrar em Downloads/Documentos sem permissão explícita).
-3. UI: cartão na página Disco com saúde, tipo e maiores pastas (com botão para
-   abrir o local).
-4. Nada é apagado por esse módulo: só a limpeza existente remove arquivos.
-5. Autoteste tolerante (máquina sem contador SMART).
-6. `python app.py --selftest`.
+1. Backend: lista de ajustes de privacidade reversíveis com check/aplicar/
+   desfazer e backup: histórico de atividades, dicas e anúncios do Windows,
+   apps em segundo plano (BackgroundAccessApplications), ID de publicidade.
+   Telemetria (DiagTrack) já existe nos ajustes manuais - não duplicar.
+2. Todos com backup em %APPDATA%\OtimizadorPC e entrada na central de
+   restauração.
+3. UI: cartão na página Debloat (ou página própria "Privacidade") com estado
+   atual e botões.
+4. Autoteste: leitura do estado e recusa de item desconhecido (nada alterado).
+5. `python app.py --selftest`.
 
 ## Pendências maiores (do directive)
 

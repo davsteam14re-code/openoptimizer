@@ -77,7 +77,9 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
   ICMP com histórico e dicas honestas (sem prometer ping menor).
 
 ### Sistema
-- **Disco** – todas as unidades fixas e removíveis com total, usado, livre e %.
+- **Disco** – todas as unidades fixas e removíveis com total, usado, livre e %;
+  saúde dos discos físicos (tipo, SMART quando o Windows expõe) e maiores
+  pastas de %LOCALAPPDATA% (somente leitura, com orçamento de tempo).
 - **Apps** – programas instalados (registro Uninstall, somente leitura).
 - **Sistema** – fabricante, modelo, CPU, placa-mãe, BIOS, versão do Windows,
   tempo ligado e vídeo (somente leitura).
