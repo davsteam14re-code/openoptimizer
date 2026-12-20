@@ -237,6 +237,7 @@ const ACTION_LABELS = {
   estimate_close: 'Fechando…',
   update_check: 'Verificando…',
   update_download: 'Baixando…',
+  update_install: 'Instalando…',
   update_open_release: 'Abrindo…',
   open_download_folder: 'Abrindo…',
   boost_measure: 'Medindo…',
@@ -1532,6 +1533,8 @@ async function runAction(name, button) {
       return checkForUpdates();
     case 'update_download':
       return downloadUpdate();
+    case 'update_install':
+      return installUpdate();
     case 'update_open_release':
       return invoke('open_release_page');
     case 'open_download_folder':
@@ -4231,6 +4234,8 @@ async function downloadUpdate() {
       if (result?.ok) {
         setText('update-progress', result.message || '');
         toast(result.message || 'Atualização baixada.', 'success');
+        const install = document.querySelector('[data-action="update_install"]');
+        if (install) install.hidden = false;
         setList(
           'update-notes',
           `<div class="disk">
@@ -4246,6 +4251,20 @@ async function downloadUpdate() {
       }
     } finally {
       clearInterval(timer);
+    }
+  });
+}
+
+async function installUpdate() {
+  if (!window.confirm('Instalar a atualização agora?\n\nO app vai fechar, trocar o EXE e reabrir sozinho na nova versão.')) return;
+  await withBusy('update_install', async () => {
+    const result = await state.api.install_update();
+    if (result?.ok) {
+      setText('update-progress', result.message || 'Fechando para atualizar…');
+      toast(result.message || 'Fechando para atualizar…', 'success');
+    } else {
+      setText('update-progress', result?.message || 'Falha ao instalar.');
+      toast(result?.message || 'Falha ao instalar.', 'error');
     }
   });
 }

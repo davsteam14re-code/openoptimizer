@@ -9702,14 +9702,62 @@ def download_update(target_dir: str | None = None) -> dict:
     finally:
         _UPDATE_DOWNLOAD["running"] = False
         _UPDATE_DOWNLOAD["path"] = str(target) if target.exists() else None
+    save_settings({"update_last_download": str(target)})
     return {
         "ok": True,
         "path": str(target),
         "bytes": read,
         "message": (
-            f"Atualização baixada em {target}. Feche o app e substitua o Open.exe pelo novo."
+            f"Atualização baixada em {target}. Use 'Instalar atualização' "
+            "para o app fechar, se atualizar e reabrir sozinho."
         ),
     }
+
+
+def install_update() -> dict:
+    """Substitui o EXE em execução pelo baixado (aplicado ao fechar).
+
+    Só funciona no EXE empacotado: um processo auxiliar espera este app
+    terminar, troca o arquivo e reabre a nova versão.
+    """
+    if not getattr(sys, "frozen", False):
+        return {"ok": False,
+                "message": "A instalação automática só funciona no EXE empacotado."}
+    path = Path(str(load_settings().get("update_last_download") or ""))
+    if not path.exists() or path.suffix.lower() != ".exe":
+        return {"ok": False, "message": "Baixe a atualização primeiro."}
+    try:
+        with open(path, "rb") as handle:
+            if handle.read(2) != b"MZ":
+                return {"ok": False,
+                        "message": "O arquivo baixado não parece um EXE válido."}
+    except OSError as exc:
+        return {"ok": False, "message": f"Não consegui ler o arquivo baixado: {exc}"}
+    target = Path(sys.executable)
+    try:
+        if path.resolve() == target.resolve():
+            return {"ok": False,
+                    "message": "O arquivo baixado é o próprio EXE em execução."}
+    except OSError:
+        pass
+
+    def quote(value) -> str:
+        return str(value).replace("'", "''")
+
+    script = (
+        f"$pid = {os.getpid()}; "
+        "Wait-Process -Id $pid -Timeout 90 -ErrorAction SilentlyContinue; "
+        "Start-Sleep -Milliseconds 900; "
+        f"Copy-Item -LiteralPath '{quote(path)}' -Destination '{quote(target)}' -Force; "
+        f"Start-Process -FilePath '{quote(target)}'"
+    )
+    subprocess.Popen(
+        ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script],
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    threading.Timer(1.5, lambda: os._exit(0)).start()
+    return {"ok": True,
+            "message": "Fechando para atualizar: o app reabre sozinho já na nova versão."}
 
 
 def find_nuvio_executable() -> str | None:

@@ -5,12 +5,25 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.18.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.19.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Distribuição v2.19.0 — Instalador Inno Setup + atualização automática
+
+- `installer.iss` (Inno Setup): instala em `%LOCALAPPDATA%\Programs\Open`
+  (sem admin), atalhos no menu Iniciar e opcional na área de trabalho,
+  desinstalador e entrada em "Apps e recursos". Gerado por
+  `build_installer.ps1` em `dist\OpenSetup-<versao>.exe`.
+- Atualização in-app: `backend.install_update()` valida o EXE baixado
+  (cabeçalho MZ), agenda um processo auxiliar que espera o app fechar,
+  troca o arquivo e reabre a nova versão; recusado quando rodando como
+  script ou sem download prévio.
+- UI: botão "Instalar atualização" na página de Atualizações, com confirmação.
+- Autoteste: instalação fora do EXE empacotado é recusada.
 
 ### Fase 8 (v1) — Privacidade reversível com backup e integração à central (v2.18.0)
 

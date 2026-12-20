@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.18.0"
+APP_VERSION = "2.19.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -1816,6 +1816,17 @@ class API:
     def update_download_progress(self) -> dict:
         return backend.update_download_progress()
 
+    def install_update(self) -> dict:
+        """Troca o EXE em execução pelo baixado e reabre já atualizado."""
+        try:
+            result = backend.install_update()
+            self._add_log("OK" if result.get("ok") else "AVISO",
+                          result.get("message", ""))
+            return result
+        except Exception as exc:
+            return {"ok": False,
+                    "message": f"Falha ao instalar a atualização: {exc}"}
+
     def open_release_page(self) -> dict:
         url = backend.load_settings().get("update_last_url") or ""
         if not url:
@@ -3069,6 +3080,12 @@ def run_selftest() -> int:
         else:
             failures += 1
             print(f"  ERRO: parser de release inesperado: {release}")
+        refused = backend.install_update()
+        if refused.get("ok") is False:
+            print(f"  instalar fora do EXE recusado: {refused['message']}")
+        else:
+            failures += 1
+            print("  ERRO: instalação automática deveria ser recusada rodando como script")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

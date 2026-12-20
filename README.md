@@ -16,7 +16,8 @@ Interface em português do Brasil, sem serviços externos: tudo roda localmente.
 
 | Versão | Onde | O que é |
 | --- | --- | --- |
-| 💻 **PC** (Windows 10/11) | [Releases](https://github.com/davsteam14re-code/openoptimizer/releases/latest) → `Open.exe` | App completo: limpeza, RAM, processos, segurança, VPN, jogos do Hydra, benchmark |
+| 💻 **PC** (Windows 10/11) | [Releases](https://github.com/davsteam14re-code/openoptimizer/releases/latest) → `OpenSetup-*.exe` | **Instalador** (recomendado): instala em `%LOCALAPPDATA%\Programs\Open`, cria atalhos e se atualiza sozinho |
+| 💻 **PC portátil** | [Releases](https://github.com/davsteam14re-code/openoptimizer/releases/latest) → `Open.exe` | Executável único, sem instalar |
 | 📱 **Mobile** (Android/iPhone) | [davsteam14re-code.github.io/openoptimizer](https://davsteam14re-code.github.io/openoptimizer/) | PWA instalável: internet (velocidade, latência, DNS), WebGL, limpeza do app, pontuação mobile |
 
 No celular: abra o link no navegador e use "Instalar app" (Android) ou "Adicionar à Tela de Início" (iPhone). Funciona offline depois do primeiro carregamento.
@@ -217,7 +218,6 @@ seção falha.
 ```powershell
 .\build_exe.ps1
 ```
-
 O script usa PyInstaller (`--onefile --windowed --name Open
 --version-file version_info.txt --add-data "web;web" --add-data "assets;assets"`)
 e gera `dist\Open.exe`, um executável único que
@@ -225,6 +225,24 @@ dispensa o Python instalado. A interface web é embarcada no próprio EXE.
 Ele também gera a variante em pasta `dist\Open-onedir\` (`Open.exe` +
 `_internal`), que costuma sofrer menos com heurística de antivírus; o onefile
 continua sendo o padrão da release.
+
+## Gerar o instalador
+
+```powershell
+.\build_installer.ps1
+```
+
+Requer o [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+(`winget install JRSoftware.InnoSetup`). Gera `dist\OpenSetup-<versao>.exe`,
+que instala em `%LOCALAPPDATA%\Programs\Open` (sem pedir administrador), cria
+atalhos no menu Iniciar, desinstalador e registro em "Apps e recursos".
+
+## Atualização automática
+
+Com o app instalado, em Configurações → Atualizações: "Verificar atualizações"
+consulta a última release no GitHub, "Baixar atualização" baixa o novo EXE e
+"Instalar atualização" fecha o Open, troca o EXE e reabre já atualizado
+(o arquivo baixado é validado antes).
 
 ## Segurança
 
