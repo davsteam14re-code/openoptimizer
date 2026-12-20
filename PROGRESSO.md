@@ -12,6 +12,17 @@ continuar daqui.
 
 ## Fases concluídas
 
+### Fase 38 (mobile) — Qualidade automática pelas peças no PWA (v2.1.2 do PWA)
+
+- Primeira execução sem escolha salva: o PWA decide o nível do modo batata
+  sozinho (`deviceQualityLevel` com `hardwareConcurrency`/`deviceMemory`:
+  até 2/2 → supremo, até 4/4 → ligado, acima → desligado) e mostra uma dica
+  única explicando.
+- A escolha manual continua mandando: tocar no botão grava o nível e o
+  automático deixa de agir.
+- `CACHE_NAME` do service worker atualizado (v2.1.2).
+- Verificado no navegador embutido (sem erros de console) e `node --check`.
+
 ### Fase 6 (v2) — Processos usando GPU (v2.21.0)
 
 - `backend.gpu_processes(limit)`: lê `\GPU Engine(*)\Utilization Percentage`
@@ -265,15 +276,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Modos adaptativos de qualidade no mobile** (Fase 38 no PWA `docs/`):
+**Motor de desempenho do próprio app** (Fase 37 do directive):
 
-1. `docs/style.css`: classes `quality-ultra` / `quality-equilibrado` /
-   `quality-leve` / `quality-minimo` (blur, sombras e animações).
-2. `docs/app.js`: detecção por `hardwareConcurrency`/`deviceMemory` e respeito
-   ao modo "potato" que já existe; classe aplicada no body.
-3. Persistir a escolha em localStorage (com opção automática).
-4. Seletor simples na página de configurações/guia do mobile.
-5. Verificar no navegador embutido (sem erros de console) e checar `node --check`.
+1. Medir o custo do polling atual (dashboard a cada 2 s) e limitar por página:
+   fora do Dashboard, reduzir a frequência de renderizações pesadas.
+2. Parar timers/animações quando a janela fica oculta (`visibilitychange`) e
+   retomar ao voltar.
+3. Adiar carregamento de páginas caras (Jogos, Benchmark, Melhoria) até a
+   primeira visita (já há loaders por página - garantir que nenhuma roda
+   antes da hora).
+4. Limpar intervalos ao trocar de página (ex.: modo jogo e download).
+5. Autoteste + verificação no navegador (sem erros de console).
 
 ## Pendências maiores (do directive)
 

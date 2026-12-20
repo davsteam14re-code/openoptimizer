@@ -1038,6 +1038,7 @@
 
   // ------------------------------------------------------------------ modo batata
   const POTATO_KEY = 'oo-potato-mode';
+  const AUTO_HINT_KEY = 'oo-auto-hint';
   const NET_POLL_MS = 20000;
   const netPollState = { timer: 0 };
   const potatoState = { running: false };
@@ -1095,13 +1096,39 @@
 
   function restorePotatoMode() {
     let level = 0;
+    let automatic = false;
     try {
       const raw = localStorage.getItem(POTATO_KEY);
-      level = raw === '2' ? 2 : raw === '1' ? 1 : 0;
+      if (raw === null) {
+        // primeira vez: decide sozinho pelas peças que o navegador expõe
+        automatic = true;
+        level = deviceQualityLevel();
+      } else {
+        level = raw === '2' ? 2 : raw === '1' ? 1 : 0;
+      }
     } catch {
       level = 0;
     }
     setPotatoLevel(level, { remember: false });
+    if (automatic && level > 0) {
+      try {
+        if (!localStorage.getItem(AUTO_HINT_KEY)) {
+          localStorage.setItem(AUTO_HINT_KEY, '1');
+          toast(`Modo batata automático (${POTATO_LABELS[level]}): ajustado às peças do seu aparelho. Toque no botão para mudar.`);
+        }
+      } catch {
+        // sem localStorage: só não persiste a dica
+      }
+    }
+  }
+
+  function deviceQualityLevel() {
+    // heurística honesta: só o que o navegador expõe (pode vir arredondado)
+    const cores = navigator.hardwareConcurrency || 4;
+    const memory = navigator.deviceMemory || 4;
+    if (cores <= 2 || memory <= 2) return 2;
+    if (cores <= 4 || memory <= 4) return 1;
+    return 0;
   }
 
   function cyclePotatoLevel() {
