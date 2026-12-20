@@ -3,7 +3,7 @@
 ; Uso: ISCC.exe installer.iss  (ou o script build_installer.ps1)
 
 #define MyAppName "Open"
-#define MyAppVersion "2.20.0"
+#define MyAppVersion "2.22.0"
 #define MyAppPublisher "Davi Nunes Oliveira"
 #define MyAppURL "https://github.com/davsteam14re-code/openoptimizer"
 

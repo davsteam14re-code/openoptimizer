@@ -285,19 +285,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Release v2.22.0 + limpeza final**:
+**Módulos de jogos v2** (Fase 7 do directive):
 
-1. Rodar `python app.py --selftest` completo.
-2. Rebuild do EXE e do instalador (`build_exe.ps1` + `build_installer.ps1`,
-   atualizar `version_info.txt` e `installer.iss` para 2.22.0).
-3. Instalar a versão nova por cima e testar.
-4. Publicar release `v2.22.0` com `Open.exe` + `OpenSetup-2.22.0.exe`.
-5. Remover a pasta de rascunho duplicada `C:\Users\nunes\open-optimizer`.
-6. Confirmar `git status` limpo.
+1. Backend: perfis por jogo salvos em `%APPDATA%\OtimizadorPC\game_profiles.json`
+   (nome do exe → preset: Turbo, Só monitorar, Alta prioridade).
+2. Detecção do jogo aberto reusa `gaming_status`/`gaming_session`.
+3. UI: na página Jogos, ao detectar o jogo, oferecer "aplicar perfil salvo".
+4. Autoteste com perfil mockado (salvar/ler/aplicar sem abrir jogo).
+5. `python app.py --selftest`.
 
-Depois disso, o que resta do directive depende de você: **tradução para
-inglês** (documentação, interface em etapas ou tudo) e módulos de jogos mais
-profundos.
+Continua pendente de decisão: **tradução para inglês** (documentação,
+interface em etapas ou tudo).
 
 ## Pendências maiores (do directive)
 
