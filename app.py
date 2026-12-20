@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.8.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -476,6 +476,23 @@ class API:
             return {"ok": False, "message": message}
         finally:
             self._end_action("clear_file_cache")
+
+    def apply_ram_profile(self, name) -> dict:
+        """Aplica um perfil de RAM (equilibrado/economia/jogos/multitarefa)."""
+        if not self._begin_action("ram_profile"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.apply_ram_profile(str(name or ""))
+            self._add_log("OK", result.get("message", "Perfil de RAM aplicado."))
+            for step in result.get("steps", []):
+                self._add_log("INFO", step)
+            return result
+        except Exception as exc:
+            message = f"Não foi possível aplicar o perfil de RAM: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("ram_profile")
 
     def clean_temp(self) -> dict:
         """Remove apenas o conteúdo de %TEMP% e C:\\Windows\\Temp."""
@@ -1850,6 +1867,19 @@ def run_selftest() -> int:
                 f"    {proc['name'][:30]:<30} PID {proc['pid']:>6}  "
                 f"{backend.format_bytes(proc['rss']):>9}  {' '.join(flags)}"
             )
+        leaks = backend.memory_leak_suspects()
+        print(f"  possível vazamento (heurística): {len(leaks)} suspeito(s)")
+        profile = backend.apply_ram_profile("equilibrado")
+        print(
+            f"  perfil equilibrado: {profile['optimized']} processo(s), "
+            f"{backend.format_bytes(profile['working_set_bytes'])} de working set reduzidos "
+            f"({backend.format_bytes(profile['available_before'])} → "
+            f"{backend.format_bytes(profile['available_after'])} disponíveis)"
+        )
+        try:
+            backend.apply_ram_profile("nao-existe")
+        except ValueError:
+            print("  perfil inválido recusado: ok")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

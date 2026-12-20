@@ -339,12 +339,13 @@ _CRITICAL_PROCESSES = {
 }
 
 
-def free_working_sets() -> dict:
+def free_working_sets(protected_pids: set[int] | None = None) -> dict:
     """Chama EmptyWorkingSet nos processos acessíveis e mede o ganho.
 
     A operação é segura (o sistema recarrega as páginas quando precisar),
     mas sem privilégio de administrador só os processos do próprio
-    usuário podem ser otimizados.
+    usuário podem ser otimizados. ``protected_pids`` ficam de fora
+    (ex.: o app em primeiro plano).
     """
     if not IS_WINDOWS:
         raise OSError("A liberação de RAM só está disponível no Windows.")
@@ -366,6 +367,8 @@ def free_working_sets() -> dict:
         except (psutil.Error, KeyError, TypeError):
             continue
         if pid <= 4 or pid == own_pid or name in _CRITICAL_PROCESSES:
+            continue
+        if protected_pids and pid in protected_pids:
             continue
 
         handle = kernel32.OpenProcess(access, False, pid)
@@ -517,6 +520,121 @@ def clear_system_file_cache() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Perfis de RAM
+# ---------------------------------------------------------------------------
+RAM_PROFILES = {
+    "equilibrado": {
+        "label": "Equilibrado",
+        "description": "Só reduz o working set dos processos acessíveis. "
+                       "O mais seguro para o dia a dia.",
+        "purge_standby": False,
+        "clear_cache": False,
+        "high_performance": False,
+        "protect_foreground": False,
+    },
+    "economia": {
+        "label": "Economia de memória",
+        "description": "Working set + lista standby + cache de arquivos "
+                       "(exige admin). Mais agressivo: apps podem demorar "
+                       "um pouco mais para reabrir.",
+        "purge_standby": True,
+        "clear_cache": True,
+        "high_performance": False,
+        "protect_foreground": False,
+    },
+    "jogos": {
+        "label": "Jogos",
+        "description": "Reduz o working set dos outros processos e ativa o "
+                       "plano de energia de alto desempenho, mantendo o "
+                       "cache de arquivos para os assets do jogo.",
+        "purge_standby": False,
+        "clear_cache": False,
+        "high_performance": True,
+        "protect_foreground": True,
+    },
+    "multitarefa": {
+        "label": "Multitarefa",
+        "description": "Reduz o working set sem tocar no processo em "
+                       "primeiro plano (o app que você está usando).",
+        "purge_standby": False,
+        "clear_cache": False,
+        "high_performance": False,
+        "protect_foreground": True,
+    },
+}
+
+
+def foreground_pid() -> int | None:
+    """PID da janela em primeiro plano (None quando não há)."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return None
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return int(pid.value) or None
+    except Exception:
+        return None
+
+
+def apply_ram_profile(name: str) -> dict:
+    """Aplica um perfil de RAM combinando operações seguras e mensuráveis."""
+    profile = RAM_PROFILES.get(name)
+    if profile is None:
+        raise ValueError(
+            f"Perfil de memória desconhecido: {name!r}. "
+            f"Opções: {', '.join(RAM_PROFILES)}."
+        )
+    vm_before = psutil.virtual_memory()
+    steps: list[str] = []
+    protected: set[int] = set()
+    if profile["protect_foreground"]:
+        pid = foreground_pid()
+        if pid:
+            protected.add(pid)
+    trimmed = free_working_sets(protected_pids=protected or None)
+    steps.append(
+        f"Working set: {format_bytes(trimmed['working_set_bytes'])} reduzidos "
+        f"em {trimmed['optimized']} processo(s)."
+    )
+    if profile["purge_standby"]:
+        steps.append(purge_standby_list().get("message") or "")
+    if profile["clear_cache"]:
+        steps.append(clear_system_file_cache().get("message") or "")
+    if profile["high_performance"]:
+        try:
+            plan = set_power_plan("SCHEME_MIN")
+            steps.append(plan.get("message") or "Plano de energia: alto desempenho.")
+        except OSError as exc:
+            steps.append(f"Plano de energia não alterado: {exc}")
+    vm_after = psutil.virtual_memory()
+    return {
+        "ok": True,
+        "profile": name,
+        "label": profile["label"],
+        "description": profile["description"],
+        "message": (
+            f"Perfil {profile['label']} aplicado: "
+            f"{format_bytes(vm_before.available)} → "
+            f"{format_bytes(vm_after.available)} disponíveis."
+        ),
+        "available_before": vm_before.available,
+        "available_after": vm_after.available,
+        "percent_before": vm_before.percent,
+        "percent_after": vm_after.percent,
+        "working_set_bytes": trimmed["working_set_bytes"],
+        "optimized": trimmed["optimized"],
+        "steps": [step for step in steps if step],
+        "admin": is_admin(),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Discos e processos
 # ---------------------------------------------------------------------------
 @dataclass
@@ -603,7 +721,58 @@ def top_ram_processes(limit: int = 5) -> list[dict]:
         item["exe"] = exe
         item["elevated"] = process_elevated(pid)
         item["suspicious"] = is_suspicious_executable(exe) if exe else False
+    _track_rss(items)
     return items
+
+
+# Histórico curto de RSS para detectar crescimento suspeito (possível vazamento).
+_RSS_HISTORY: dict[int, list[int]] = {}
+_RSS_HISTORY_LEN = 30
+_LEAK_GROWTH_BYTES = 200 * 1024 * 1024  # ~200 MB em ~1 min de amostras
+
+
+def _track_rss(items: list[dict]) -> None:
+    alive = set()
+    for item in items:
+        try:
+            pid = int(item["pid"])
+            rss = int(item.get("rss") or 0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        alive.add(pid)
+        history = _RSS_HISTORY.setdefault(pid, [])
+        history.append(rss)
+        del history[:-_RSS_HISTORY_LEN]
+    for pid in list(_RSS_HISTORY):
+        if pid not in alive:
+            del _RSS_HISTORY[pid]
+
+
+def memory_leak_suspects() -> list[dict]:
+    """Processos cujo RSS cresceu muito nas últimas amostras.
+
+    É só um aviso heurístico - nunca encerra nada.
+    """
+    suspects = []
+    for pid, history in _RSS_HISTORY.items():
+        if len(history) < _RSS_HISTORY_LEN:
+            continue
+        growth = history[-1] - history[0]
+        if growth < _LEAK_GROWTH_BYTES:
+            continue
+        drops = sum(1 for a, b in zip(history, history[1:]) if b < a)
+        try:
+            name = psutil.Process(pid).name()
+        except psutil.Error:
+            name = f"PID {pid}"
+        suspects.append({
+            "pid": pid,
+            "name": name,
+            "growth": growth,
+            "steady": drops <= 2,
+        })
+    suspects.sort(key=lambda item: item["growth"], reverse=True)
+    return suspects[:5]
 
 
 # ---------------------------------------------------------------------------
@@ -4963,6 +5132,7 @@ def memory_info() -> dict:
         "commit_total": commit_total,
         "commit_used": commit_used,
         "pressure": pressure,
+        "possible_leaks": memory_leak_suspects(),
         "error": None,
     }
 

@@ -44,6 +44,8 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
   (`EmptyWorkingSet` só naquele PID, respeitando a lista negra),
   "Limpar standby" (esvazia a lista standby do Windows) e "Cache de arquivos"
   (`SetSystemFileCacheSize`) – os dois últimos exigem administrador.
+  Perfis de RAM (Equilibrado, Economia, Jogos, Multitarefa) e detecção
+  heurística de possível vazamento de memória (só aviso, nada é encerrado).
 - **Processos** – busca por nome, ordenação por coluna (RAM/CPU%/nome/PID),
   agrupamento opcional por nome, top 3 destacados, marcação de processos
   rodando de `%TEMP%`/AppData como *suspeito* (não é veredito de vírus),

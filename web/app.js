@@ -177,6 +177,7 @@ const ACTION_LABELS = {
   free_ram: 'Liberando…',
   purge_standby: 'Limpando standby…',
   clear_file_cache: 'Limpando cache…',
+  apply_ram_profile: 'Aplicando perfil…',
   clean_temp: 'Limpando…',
   flush_dns: 'Limpando DNS…',
   clean_thumbnails: 'Limpando…',
@@ -270,6 +271,10 @@ const CONFIRMS = {
     'Esvaziar a lista standby de memória?\n\nLibera as páginas em espera do Windows. Pode exigir administrador.\n\nDica: use quando o PC estiver pesado; o Windows usa essa memória como cache de propósito.',
   clear_file_cache: () =>
     'Limpar o cache de arquivos do sistema?\n\nPode exigir administrador e deixar os apps um pouco mais lentos por alguns instantes até recarregarem o cache.',
+  apply_ram_profile: (profile) =>
+    profile === 'economia'
+      ? 'Aplicar o perfil Economia de memória?\n\nReduz working sets, esvazia a lista standby e limpa o cache de arquivos (admin). Apps podem demorar um pouco mais para reabrir.'
+      : `Aplicar o perfil de RAM "${profile}"?`,
   clean_temp: () => {
     const temp = state.data?.temp;
     const paths = temp?.folders?.length
@@ -660,8 +665,17 @@ function renderRam() {
 }
 
 function renderRamAlert(ram, percent) {
+  const leaks = Array.isArray(ram.possible_leaks) ? ram.possible_leaks : [];
+  const leakText = leaks.length
+    ? `<div class="alert-box">
+    <svg class="alert-svg" viewBox="0 0 24 24"><use href="#glyph-alert"/></svg>
+    <div><strong>Possível vazamento de memória:</strong> ${leaks
+      .map((leak) => `${esc(leak.name)} (+${fmtBytes(leak.growth)} em ~1 min${leak.steady ? ', crescendo direto' : ''})`)
+      .join(', ')}. É um aviso heurístico: considere reiniciar o app, nada é encerrado.</div>
+  </div>`
+    : '';
   if (ram.error || percent < 85) {
-    setList('ram-alert', '');
+    setList('ram-alert', leakText);
     return;
   }
   const processes = state.data?.processes?.items || [];
@@ -670,7 +684,7 @@ function renderRamAlert(ram, percent) {
     <svg class="alert-svg" viewBox="0 0 24 24"><use href="#glyph-alert"/></svg>
     <div><strong>RAM em ${percent.toFixed(0)}%.</strong> Os maiores consumidores agora: ${top || '–'}.
     Feche programas que não estiver usando ou libere a RAM abaixo.</div>
-  </div>`);
+  </div>${leakText}`);
 }
 
 function diskRow(disk) {
@@ -1515,6 +1529,11 @@ async function runAction(name, button) {
       if (settings.confirm_destructive && !window.confirm(CONFIRMS.free_process_working_set(label))) return;
       return invoke(name, [Number(button?.dataset.pid)]);
     }
+    case 'apply_ram_profile': {
+      const profile = button?.dataset.profile || 'equilibrado';
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS.apply_ram_profile(profile))) return;
+      return invoke(name, [profile]);
+    }
     case 'reanalyze': {
       const result = await invoke(name, []);
       if (result) state.lastScore = null;
@@ -1564,7 +1583,7 @@ async function runAction(name, button) {
   const confirmMessage = CONFIRMS[name] ? CONFIRMS[name]() : null;
   if (confirmMessage && settings.confirm_destructive && !window.confirm(confirmMessage)) return;
   const result = await invoke(name, []);
-  if (result && ['free_ram', 'purge_standby', 'clear_file_cache'].includes(name)) updateRamResult(result);
+  if (result && ['free_ram', 'purge_standby', 'clear_file_cache', 'apply_ram_profile'].includes(name)) updateRamResult(result);
   if (result && name === 'export_report' && result.path) setText('report-path', `Salvo em: ${result.path}`);
 }
 

@@ -636,6 +636,13 @@
                   <span class="btn-label">Cache de arquivos</span>
                 </button>
               </div>
+              <div class="profile-row">
+                <span class="muted">Perfil de RAM:</span>
+                <button class="btn btn-ghost btn-xs" data-action="apply_ram_profile" data-profile="equilibrado">Equilibrado</button>
+                <button class="btn btn-ghost btn-xs" data-action="apply_ram_profile" data-profile="economia">Economia</button>
+                <button class="btn btn-ghost btn-xs" data-action="apply_ram_profile" data-profile="jogos">Jogos</button>
+                <button class="btn btn-ghost btn-xs" data-action="apply_ram_profile" data-profile="multitarefa">Multitarefa</button>
+              </div>
               <p class="note" data-bind="ram-last-result">Sem otimização nesta sessão.</p>
               <p class="note">A otimização reduz o working set dos processos acessíveis; nenhum processo é encerrado. Sem privilégio de administrador o ganho é limitado aos processos do seu usuário.</p>
             </article>

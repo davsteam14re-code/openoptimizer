@@ -5,12 +5,30 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.7.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.8.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase A4 (RAM) — perfis de RAM + possível vazamento (v2.8.0)
+
+- `backend.RAM_PROFILES` + `apply_ram_profile(name)`:
+  - **Equilibrado**: só working set (o mais seguro).
+  - **Economia**: working set + standby + cache de arquivos (admin).
+  - **Jogos**: working set (protege o app em primeiro plano) + plano de
+    energia alto desempenho, mantendo o cache de arquivos.
+  - **Multitarefa**: working set protegendo o processo em primeiro plano.
+  - Retorna antes → depois, passos executados e working set reduzido.
+- `free_working_sets(protected_pids=...)` agora aceita PIDs protegidos.
+- Detecção de possível vazamento: histórico curto de RSS dos top processos
+  (`_track_rss` em `top_ram_processes`), aviso em `memory_info()["possible_leaks"]`
+  e alerta na interface (`ram-alert`). Só aviso: nada é encerrado.
+- API `apply_ram_profile` em `app.py`, botões de perfil na página Memória e
+  autoteste cobrindo o perfil Equilibrado + perfil inválido recusado.
+- Autoteste real: 99 processos, 3,3 GB de working set reduzidos,
+  disponível 868 MB → 1,4 GB.
 
 ### Fase B (mobile) — PWA com toque, animações e vidro ajustado
 
@@ -72,16 +90,15 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Perfis de RAM na página Memória** (Balanced / Memory Saver / Gaming /
-Multitasking / Custom) em `backend.py` + `app.py` + `web/index.html`:
+**Modos adaptativos de qualidade visual** (Ultra Glass / Balanced Glass /
+Lightweight Glass / Minimal Effects) no desktop:
 
-1. Definir os perfis como presets de ações seguras (ex.: Saver = liberar
-   working sets + standby; Gaming = não limpar cache de arquivos).
-2. Endpoint `apply_ram_profile(name)` com resultado antes → depois.
-3. UI: seletor de perfil no cartão Memória com descrição honesta de cada um.
-4. Detecção simples de possível vazamento: processo cujo RSS cresce em N
-   amostras seguidas (somente aviso, nada é encerrado).
-5. Rodar `python app.py --selftest` e testar a interface no navegador.
+1. CSS: classes `quality-ultra`/`quality-balanced`/`quality-light`/
+   `quality-minimal` ajustando blur, sombras e animações.
+2. JS: detector simples (hardwareConcurrency/deviceMemory) + escolha manual
+   nas Configurações; modo "minimal" desliga animações e blur.
+3. Backend: nova configuração `visual_quality` persistida e validada.
+4. Renderizar no navegador e rodar `python app.py --selftest`.
 
 ## Pendências maiores (do directive)
 

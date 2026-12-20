@@ -2280,3 +2280,14 @@ body.hide-ping [data-card="ping"] { display: none; }
 @media (hover: none) {
   .card:hover, .btn:hover, .nav-item:hover, .swatch:hover { transform: none; }
 }
+
+/* ------------------------------------------------------------- perfis de RAM */
+.profile-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.profile-row .muted { margin-right: 2px; }
