@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.9.0"
+APP_VERSION = "2.10.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -493,6 +493,28 @@ class API:
             return {"ok": False, "message": message}
         finally:
             self._end_action("ram_profile")
+
+    def restore_center_status(self) -> dict:
+        """Lista o que pode ser restaurado (somente leitura)."""
+        try:
+            return backend.restore_center_status()
+        except Exception as exc:
+            return {"items": [], "count": 0, "error": str(exc)}
+
+    def restore_item(self, item_id) -> dict:
+        """Restaura um item da central (boost do sistema ou inicialização)."""
+        if not self._begin_action("restore_item"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.restore_center_item(str(item_id or ""))
+            self._add_log("OK" if result.get("ok") else "AVISO", result.get("message", ""))
+            return result
+        except Exception as exc:
+            message = f"Não foi possível restaurar: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("restore_item")
 
     def clean_temp(self) -> dict:
         """Remove apenas o conteúdo de %TEMP% e C:\\Windows\\Temp."""
@@ -2253,6 +2275,20 @@ def run_selftest() -> int:
         )
         for item in dns["items"]:
             print(f"    {item['name']:<12} {item['server']:<16} {item['ms'] if item['ms'] is not None else 'sem resposta'} ms")
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nCentral de restauração (somente leitura):")
+    try:
+        center = backend.restore_center_status()
+        print(f"  itens restauráveis: {center['count']}")
+        for item in center["items"][:5]:
+            print(f"    {item['name'][:40]:<40} {item['detail'][:50]}")
+        try:
+            backend.restore_center_item("nao-existe")
+        except ValueError:
+            print("  item inválido recusado: ok")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")

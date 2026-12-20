@@ -2071,6 +2071,53 @@ def boost_system_restore() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Central de restauração: reúne todos os backups reversíveis
+# ---------------------------------------------------------------------------
+def restore_center_status() -> dict:
+    """Inventário (somente leitura) do que pode ser restaurado ao estado anterior."""
+    items: list[dict] = []
+    boost = _load_boost_backup()
+    game_mode = _load_game_mode_backup()
+    power = load_settings().get("power_backup_guid") or ""
+    if boost is not None or power or game_mode is not None:
+        parts = []
+        if boost is not None:
+            parts.append(f"{len(boost.get('values') or [])} valor(es) de efeitos visuais")
+        if power:
+            parts.append("plano de energia")
+        if game_mode is not None:
+            parts.append("Game Mode")
+        items.append({
+            "id": "boost",
+            "name": "Boost do sistema",
+            "detail": "backup: " + ", ".join(parts),
+            "admin": False,
+        })
+    for entry in quarantined_entries():
+        origin = str(entry.get("origin", ""))
+        name = str(entry.get("name", ""))
+        items.append({
+            "id": f"startup:{origin}:{name}",
+            "name": f"Inicialização: {name}",
+            "detail": f"{origin} · quarentena reversível",
+            "admin": origin.upper() == "HKLM",
+        })
+    return {"items": items, "count": len(items), "admin": is_admin()}
+
+
+def restore_center_item(item_id: str) -> dict:
+    """Restaura um item pelo id devolvido por restore_center_status()."""
+    item_id = str(item_id or "")
+    if item_id == "boost":
+        return boost_system_restore()
+    if item_id.startswith("startup:"):
+        parts = item_id.split(":", 2)
+        if len(parts) == 3 and parts[1] and parts[2]:
+            return restore_startup_entry(parts[1], parts[2])
+    raise ValueError(f"Item de restauração desconhecido: {item_id!r}")
+
+
+# ---------------------------------------------------------------------------
 # Assistente do Open: respostas a partir dos dados reais (regras locais)
 # ---------------------------------------------------------------------------
 # O motor de regras é determinístico e testável: recebe a pergunta + um

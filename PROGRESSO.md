@@ -5,12 +5,25 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.9.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.10.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 13 (parcial) — Central de restauração unificada (v2.10.0)
+
+- `backend.restore_center_status()`: inventário somente leitura dos backups
+  existentes (Boost do sistema: efeitos visuais + energia + Game Mode, e
+  entradas de inicialização em quarentena) com id estável de cada item.
+- `backend.restore_center_item(id)`: restaura um item (reutiliza
+  `boost_system_restore` e `restore_startup_entry`, sem duplicar lógica).
+- API `restore_center_status` / `restore_item` em `app.py` com log e trava de
+  concorrência; item desconhecido é recusado (`ValueError`).
+- UI: cartão "Central de restauração" na página Boost, com botão Restaurar e
+  confirmação; recarrega a página após restaurar.
+- Autoteste: inventário listado e item inválido recusado (nada é alterado).
 
 ### Fase 38 (parcial) — qualidade visual adaptativa (v2.9.0)
 
@@ -101,17 +114,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Centro de Restauração unificado** (Fase 13 do directive):
+**Otimizador automático** (Fase 14 do directive), em etapas conservadoras:
 
-1. Inventariar os backups que os módulos já gravam
-   (`%APPDATA%\OtimizadorPC\game_mode_backup.json`, `power_backup_guid`,
-   backup de efeitos visuais do Boost, quarentena de inicialização).
-2. Backend: `restore_center_status()` lendo cada fonte e `restore_item(id)`
-   executando a reversão segura de cada uma.
-3. UI: página com a lista de itens revertíveis, valor anterior/atual,
-   botão "Restaurar" com confirmação e resultado.
-4. Autoteste cobrindo leitura do estado e recusa de item desconhecido.
-5. `python app.py --selftest` + teste manual da página.
+1. Backend: `auto_optimize_plan()` que só LÊ o estado (RAM, disco, inicialização,
+   pontuação) e devolve recomendações priorizadas com risco e ganho esperado.
+2. Nada é aplicado sem aprovação: a lista de recomendações vira botões que
+   reutilizam as ações já existentes (limpar temporários, liberar RAM,
+   desativar entrada de inicialização etc.).
+3. UI: cartão "Otimização automática" no Dashboard com o plano e
+   "Aplicar selecionadas" (com confirmação).
+4. Autoteste: o plano é gerado e as recomendações têm ids válidos.
+5. `python app.py --selftest` + verificação visual no navegador.
 
 ## Pendências maiores (do directive)
 

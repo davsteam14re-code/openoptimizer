@@ -179,6 +179,7 @@ const ACTION_LABELS = {
   purge_standby: 'Limpando standby…',
   clear_file_cache: 'Limpando cache…',
   apply_ram_profile: 'Aplicando perfil…',
+  restore_item: 'Restaurando…',
   clean_temp: 'Limpando…',
   flush_dns: 'Limpando DNS…',
   clean_thumbnails: 'Limpando…',
@@ -276,6 +277,8 @@ const CONFIRMS = {
     profile === 'economia'
       ? 'Aplicar o perfil Economia de memória?\n\nReduz working sets, esvazia a lista standby e limpa o cache de arquivos (admin). Apps podem demorar um pouco mais para reabrir.'
       : `Aplicar o perfil de RAM "${profile}"?`,
+  restore_item: () =>
+    'Restaurar este item ao estado anterior?\n\nA ação desfaz uma alteração feita pelo Open e remove o backup correspondente.',
   clean_temp: () => {
     const temp = state.data?.temp;
     const paths = temp?.folders?.length
@@ -1535,6 +1538,11 @@ async function runAction(name, button) {
       if (settings.confirm_destructive && !window.confirm(CONFIRMS.apply_ram_profile(profile))) return;
       return invoke(name, [profile]);
     }
+    case 'restore_item': {
+      const id = button?.dataset.id || '';
+      if (settings.confirm_destructive && !window.confirm(CONFIRMS.restore_item())) return;
+      return invoke(name, [id], { reload: loadBoost });
+    }
     case 'reanalyze': {
       const result = await invoke(name, []);
       if (result) state.lastScore = null;
@@ -2674,6 +2682,7 @@ async function loadBoost() {
   } catch (error) {
     setList('boost-system', emptyBox(`Falha: ${error}`));
   }
+  loadRestoreCenter();
 }
 
 function renderBoostSystem(status) {
@@ -2712,6 +2721,32 @@ function renderBoostSystem(status) {
   setText('boost-backup-chip', backups.length ? `backup: ${backups.join(' + ')}` : 'sem backup');
   const restore = document.querySelector('[data-action="boost_restore"]');
   if (restore) restore.disabled = backups.length === 0;
+}
+
+async function loadRestoreCenter() {
+  if (!state.api) return;
+  setList('restore-center', skeletonLines(3));
+  try {
+    const status = await state.api.restore_center_status();
+    const items = status?.items || [];
+    setList(
+      'restore-center',
+      items.length
+        ? items.map(restoreRow).join('')
+        : emptyBox('Nada para restaurar agora. Quando você aplicar Boost ou pôr uma inicialização em quarentena, o item aparece aqui.'),
+    );
+  } catch (error) {
+    setList('restore-center', emptyBox(`Falha: ${error}`));
+  }
+}
+
+function restoreRow(item) {
+  return `<div class="info">
+    <span>${esc(item.name)} <em class="muted">${esc(item.detail || '')}</em>${item.admin ? ' <span class="chip">admin</span>' : ''}</span>
+    <button class="btn btn-ghost btn-xs" data-action="restore_item" data-id="${esc(item.id)}">
+      <span class="btn-label">Restaurar</span>
+    </button>
+  </div>`;
 }
 
 /* -------------------------------------------------------------- assistente */

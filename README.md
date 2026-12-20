@@ -61,7 +61,9 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
   medição de FPS por `requestAnimationFrame` antes/depois e ganho em %;
   ping multi-alvo (média/mín/máx/jitter) com comparação de DNS públicos; e
   Boost do sistema reversível (efeitos visuais em HKCU com backup, Alto
-  desempenho e Game Mode) com "Boost agora" e "Restaurar padrão".
+  desempenho e Game Mode) com "Boost agora" e "Restaurar padrão". A
+  **Central de restauração** reúne tudo que pode ser desfeito (Boost do
+  sistema e inicializações em quarentena) com restauração item por item.
 - **Rede** – adaptadores ativos (nome, IPv4, MAC, velocidade), DNS atual,
   latência TCP e limpeza de cache DNS.
 
