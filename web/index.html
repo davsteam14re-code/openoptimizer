@@ -629,6 +629,12 @@
                 <button class="btn btn-primary" data-action="free_ram">
                   <span class="btn-label">Liberar RAM</span>
                 </button>
+                <button class="btn" data-action="purge_standby">
+                  <span class="btn-label">Limpar standby</span>
+                </button>
+                <button class="btn" data-action="clear_file_cache">
+                  <span class="btn-label">Cache de arquivos</span>
+                </button>
               </div>
               <p class="note" data-bind="ram-last-result">Sem otimização nesta sessão.</p>
               <p class="note">A otimização reduz o working set dos processos acessíveis; nenhum processo é encerrado. Sem privilégio de administrador o ganho é limitado aos processos do seu usuário.</p>
@@ -1643,7 +1649,12 @@
                 <select id="setting-glass" class="select">
                   <option value="leve">Leve</option>
                   <option value="forte">Forte</option>
+                  <option value="ultra">Ultra transparente</option>
                 </select>
+              </label>
+              <label class="setting-row">
+                <span>Cor das letras</span>
+                <input type="color" id="setting-text-color" value="#e8edf6" aria-label="Cor das letras">
               </label>
               <div class="glass-preview">
                 <span class="glass-preview-text">Prévia do vidro</span>

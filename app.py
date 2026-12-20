@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -440,6 +440,42 @@ class API:
             return {"ok": False, "message": message}
         finally:
             self._end_action("free_ram")
+
+    def purge_standby(self) -> dict:
+        """Esvazia a lista standby (Mem Reduct style). Precisa de admin."""
+        if not self._begin_action("purge_standby"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.purge_standby_list()
+            message = result.get("message") or "Lista standby limpa."
+            if result.get("available_delta_bytes"):
+                message += f" +{backend.format_bytes(max(0, result['available_delta_bytes']))} disponíveis."
+            self._add_log("OK" if result.get("ok") else "AVISO", message)
+            return result
+        except Exception as exc:
+            message = f"Não foi possível limpar a lista standby: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("purge_standby")
+
+    def clear_file_cache(self) -> dict:
+        """Limpa o cache de arquivos do sistema. Precisa de admin."""
+        if not self._begin_action("clear_file_cache"):
+            return {"ok": False, "message": "Aguarde: a operação anterior ainda está em andamento."}
+        try:
+            result = backend.clear_system_file_cache()
+            message = result.get("message") or "Cache de arquivos limpo."
+            if result.get("available_delta_bytes"):
+                message += f" +{backend.format_bytes(max(0, result['available_delta_bytes']))} disponíveis."
+            self._add_log("OK" if result.get("ok") else "AVISO", message)
+            return result
+        except Exception as exc:
+            message = f"Não foi possível limpar o cache de arquivos: {exc}"
+            self._add_log("ERRO", message)
+            return {"ok": False, "message": message}
+        finally:
+            self._end_action("clear_file_cache")
 
     def clean_temp(self) -> dict:
         """Remove apenas o conteúdo de %TEMP% e C:\\Windows\\Temp."""

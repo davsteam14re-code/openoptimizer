@@ -60,6 +60,7 @@ const settings = {
   show_ping: true,
   density: 'confortavel',
   glass: 'leve',
+  text_color: '',
   virustotal_api_key: '',
   virustotal_configured: false,
   mullvad_connect_on_start: false,
@@ -174,6 +175,8 @@ const PAGE_LOADERS = {
 const ACTION_LABELS = {
   empty_trash: 'Esvaziando…',
   free_ram: 'Liberando…',
+  purge_standby: 'Limpando standby…',
+  clear_file_cache: 'Limpando cache…',
   clean_temp: 'Limpando…',
   flush_dns: 'Limpando DNS…',
   clean_thumbnails: 'Limpando…',
@@ -263,6 +266,10 @@ const CONFIRMS = {
   },
   free_ram: () =>
     'Liberar RAM agora?\n\nO working set dos processos acessíveis será reduzido. Nenhum processo será encerrado.',
+  purge_standby: () =>
+    'Esvaziar a lista standby de memória?\n\nLibera as páginas em espera do Windows. Pode exigir administrador.\n\nDica: use quando o PC estiver pesado; o Windows usa essa memória como cache de propósito.',
+  clear_file_cache: () =>
+    'Limpar o cache de arquivos do sistema?\n\nPode exigir administrador e deixar os apps um pouco mais lentos por alguns instantes até recarregarem o cache.',
   clean_temp: () => {
     const temp = state.data?.temp;
     const paths = temp?.folders?.length
@@ -1302,10 +1309,13 @@ function updateRamResult(result) {
   const before = result.available_before;
   const after = result.available_after;
   if (typeof before === 'number' && typeof after === 'number') {
+    const extra =
+      typeof result.working_set_bytes === 'number'
+        ? ` (${fmtBytes(result.working_set_bytes)} de working set reduzidos, ${result.optimized} processo(s))`
+        : '';
     setText(
       'ram-last-result',
-      `Última otimização: ${fmtBytes(before)} → ${fmtBytes(after)} disponíveis ` +
-        `(${fmtBytes(result.working_set_bytes)} de working set reduzidos, ${result.optimized} processo(s)).`,
+      `Última otimização: ${fmtBytes(before)} → ${fmtBytes(after)} disponíveis${extra}.`,
     );
   }
 }
@@ -1554,7 +1564,7 @@ async function runAction(name, button) {
   const confirmMessage = CONFIRMS[name] ? CONFIRMS[name]() : null;
   if (confirmMessage && settings.confirm_destructive && !window.confirm(confirmMessage)) return;
   const result = await invoke(name, []);
-  if (result && name === 'free_ram') updateRamResult(result);
+  if (result && ['free_ram', 'purge_standby', 'clear_file_cache'].includes(name)) updateRamResult(result);
   if (result && name === 'export_report' && result.path) setText('report-path', `Salvo em: ${result.path}`);
 }
 
@@ -1575,7 +1585,14 @@ function applySettings() {
   document.body.classList.toggle('hide-ping', !settings.show_ping);
   document.body.classList.toggle('density-compact', settings.density === 'compacto');
   document.body.classList.toggle('glass-strong', settings.glass === 'forte');
-  document.body.classList.toggle('glass-light', settings.glass !== 'forte');
+  document.body.classList.toggle('glass-ultra', settings.glass === 'ultra');
+  document.body.classList.toggle('glass-light', settings.glass === 'leve');
+  if (settings.text_color) root.setProperty('--text', settings.text_color);
+  else root.removeProperty('--text');
+  const textColorInput = document.getElementById('setting-text-color');
+  if (textColorInput && document.activeElement !== textColorInput) {
+    textColorInput.value = settings.text_color || '#e8edf6';
+  }
   document.querySelectorAll('[data-setting="accent"]').forEach((element) => {
     element.classList.toggle('active', element.dataset.value === settings.accent);
   });
@@ -1695,6 +1712,9 @@ function setupSettings() {
     } else if (target.id === 'setting-glass') {
       settings.glass = target.value;
       patch = { glass: settings.glass };
+    } else if (target.id === 'setting-text-color') {
+      settings.text_color = target.value;
+      patch = { text_color: settings.text_color };
     }
     if (!patch) return;
     applySettings();

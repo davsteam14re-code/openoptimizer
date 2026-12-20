@@ -403,6 +403,119 @@ def free_working_sets() -> dict:
     }
 
 
+def _enable_privilege(name: str) -> bool:
+    """Habilita um privilégio no token do processo atual (ex.: para admin)."""
+    try:
+        from ctypes import wintypes
+
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel32 = _kernel32()
+
+        class LUID(ctypes.Structure):
+            _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", ctypes.c_long)]
+
+        class LUID_AND_ATTRIBUTES(ctypes.Structure):
+            _fields_ = [("Luid", LUID), ("Attributes", wintypes.DWORD)]
+
+        class TOKEN_PRIVILEGES(ctypes.Structure):
+            _fields_ = [("PrivilegeCount", wintypes.DWORD),
+                        ("Privileges", LUID_AND_ATTRIBUTES * 1)]
+
+        token = wintypes.HANDLE()
+        if not advapi32.OpenProcessToken(
+            kernel32.GetCurrentProcess(), 0x0020 | 0x0008, ctypes.byref(token)
+        ):
+            return False
+        try:
+            luid = LUID()
+            if not advapi32.LookupPrivilegeValueW(None, name, ctypes.byref(luid)):
+                return False
+            privileges = TOKEN_PRIVILEGES()
+            privileges.PrivilegeCount = 1
+            privileges.Privileges[0].Luid = luid
+            privileges.Privileges[0].Attributes = 0x0002  # SE_PRIVILEGE_ENABLED
+            if not advapi32.AdjustTokenPrivileges(
+                token, False, ctypes.byref(privileges), 0, None, None
+            ):
+                return False
+            return ctypes.get_last_error() == 0
+        finally:
+            kernel32.CloseHandle(token)
+    except Exception:
+        return False
+
+
+def purge_standby_list() -> dict:
+    """Esvazia a lista standby do Windows (páginas em espera). Requer admin."""
+    if not IS_WINDOWS:
+        raise OSError("A limpeza da lista standby só está disponível no Windows.")
+    if not is_admin():
+        return {
+            "ok": False,
+            "admin": False,
+            "message": "Precisa de administrador para esvaziar a lista standby.",
+        }
+    _enable_privilege("SeProfileSingleProcessPrivilege")
+    available_before = psutil.virtual_memory().available
+    ntdll = ctypes.WinDLL("ntdll")
+    command = ctypes.c_int(4)  # MemoryPurgeStandbyList
+    status = ntdll.NtSetSystemInformation(
+        80, ctypes.byref(command), ctypes.sizeof(command)  # SystemMemoryListInformation
+    )
+    available_after = psutil.virtual_memory().available
+    ok = status == 0
+    return {
+        "ok": ok,
+        "admin": True,
+        "available_before": available_before,
+        "available_after": available_after,
+        "available_delta_bytes": available_after - available_before,
+        "message": (
+            "Lista standby esvaziada."
+            if ok
+            else f"O Windows recusou a operação (status 0x{status & 0xffffffff:08x})."
+        ),
+    }
+
+
+def clear_system_file_cache() -> dict:
+    """Limpa o cache de arquivos do sistema. Requer admin."""
+    if not IS_WINDOWS:
+        raise OSError("A limpeza do cache de arquivos só está disponível no Windows.")
+    if not is_admin():
+        return {
+            "ok": False,
+            "admin": False,
+            "message": "Precisa de administrador para limpar o cache de arquivos.",
+        }
+    _enable_privilege("SeIncreaseQuotaPrivilege")
+    available_before = psutil.virtual_memory().available
+    kernel32 = _kernel32()
+    kernel32.SetSystemFileCacheSize.argtypes = [
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_ulong,
+    ]
+    ok = bool(
+        kernel32.SetSystemFileCacheSize(
+            ctypes.c_size_t(-1), ctypes.c_size_t(-1), 0
+        )
+    )
+    available_after = psutil.virtual_memory().available
+    return {
+        "ok": ok,
+        "admin": True,
+        "available_before": available_before,
+        "available_after": available_after,
+        "available_delta_bytes": available_after - available_before,
+        "message": (
+            "Cache de arquivos do sistema limpo."
+            if ok
+            else "Não foi possível limpar o cache de arquivos."
+        ),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Discos e processos
 # ---------------------------------------------------------------------------
@@ -1265,6 +1378,7 @@ SETTINGS_DEFAULTS = {
     "ollama_model": "",
     "ct_debloat_checklist": [],
     "accent_custom": "#e11d48",
+    "text_color": "",
     "mascot_x": -1,
     "mascot_y": -1,
 }
@@ -1282,7 +1396,7 @@ ACCENT_OPTIONS = (
 )
 REFRESH_OPTIONS = (1, 2, 5)
 DENSITY_OPTIONS = ("confortavel", "compacto")
-GLASS_OPTIONS = ("leve", "forte")
+GLASS_OPTIONS = ("leve", "forte", "ultra")
 
 
 def settings_path() -> Path:
@@ -1326,6 +1440,7 @@ def _normalize_settings(raw: dict | None) -> dict:
         ("ollama_url", 200),
         ("ollama_model", 100),
         ("accent_custom", 7),
+        ("text_color", 7),
     ):
         value = raw.get(text_key)
         if isinstance(value, str):
