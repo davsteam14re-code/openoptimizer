@@ -1943,6 +1943,34 @@
               <p class="note">Estimativa baseada nas suas peças e no peso do jogo. O FPS real varia com o jogo/configurações e pode ser medido com Win+G (Xbox Game Bar).</p>
             </article>
 
+            <article class="card span-12">
+              <header class="card-head">
+                <div class="card-title">
+                  <span class="card-icon" data-gloss="activity" data-tone="green"></span>
+                  <h3>Modo jogo (monitor)</h3>
+                </div>
+                <span class="chip" data-bind="gaming-chip">parado</span>
+              </header>
+              <div class="stat-row">
+                <div class="stat"><span>Jogo em primeiro plano</span><strong data-bind="gaming-game">–</strong></div>
+                <div class="stat"><span>CPU agora</span><strong data-bind="gaming-cpu">–</strong></div>
+                <div class="stat"><span>RAM agora</span><strong data-bind="gaming-ram">–</strong></div>
+              </div>
+              <div class="card-actions">
+                <button class="btn btn-primary" data-action="gaming_session_start">
+                  <span class="btn-label">Iniciar monitoramento</span>
+                </button>
+                <button class="btn btn-ghost" data-action="gaming_session_stop">
+                  <span class="btn-label">Parar e ver relatório</span>
+                </button>
+                <button class="btn btn-ghost" data-action="gaming_refresh">
+                  <span class="btn-label">Medir agora</span>
+                </button>
+              </div>
+              <p class="note" data-bind="gaming-report">O relatório da sessão (CPU/RAM média e máxima) aparece aqui depois de parar.</p>
+              <p class="note">Só mede - não encerra processos nem altera o jogo. A detecção de "jogo" é heurística: janela em primeiro plano que não seja app do sistema ou navegador.</p>
+            </article>
+
             <article class="card span-8">
               <header class="card-head">
                 <div class="card-title">

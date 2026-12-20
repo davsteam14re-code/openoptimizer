@@ -105,7 +105,9 @@ Criado por **Davi Nunes Oliveira** para os amigos Vittor, Davi, João e Luís �
   `%APPDATA%\hydralauncher-native\hydra-db`, cópia temporária, somente
   leitura), mostra capas locais quando existem, inicia jogos com prioridade
   alta (monitorando filhos por 30 s) e tem o **Turbo** reversível (energia +
-  Game Mode + RAM, com restauração).
+  Game Mode + RAM, com restauração). O **Modo jogo (monitor)** detecta o app
+  em primeiro plano e mede CPU/RAM, com sessão gravada e relatório
+  (média/máxima) ao parar - só mede, não encerra nem altera nada.
 - **Filmes** – busca de filme/série no serviço escolhido (Netflix, Prime
   Video, Disney+, Max, YouTube, Globoplay, Star+, Navegador ou Nuvio): tenta o
   app instalado, abre numa janela dentro do Open ou no navegador. O Nuvio não

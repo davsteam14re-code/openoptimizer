@@ -635,6 +635,120 @@ def apply_ram_profile(name: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Modo jogo: detecção do jogo em primeiro plano e sessão de monitoramento
+# ---------------------------------------------------------------------------
+_NON_GAME_PROCESSES = {
+    "explorer.exe", "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe",
+    "opera gx.exe", "brave.exe", "code.exe", "opencode.exe",
+    "opencode-desktop.exe", "msedgewebview2.exe", "python.exe",
+    "pythonw.exe", "powershell.exe", "cmd.exe", "windowsterminal.exe",
+    "open.exe", "openoptimizer.exe", "discord.exe", "spotify.exe",
+    "notepad.exe", "laren.exe", "steam.exe", "steamwebhelper.exe",
+    "epicgameslauncher.exe", "eadesktop.exe", "hydra neo.exe",
+    "searchhost.exe", "startmenuexperiencehost.exe",
+    "applicationframehost.exe", "systemsettings.exe",
+}
+
+_GAME_SESSION: dict = {"active": False, "name": None, "started": None,
+                       "cpu": [], "ram": []}
+
+
+def _is_game_process(name: str, exe: str | None) -> bool:
+    """Heurística honesta de "é um jogo": janela do usuário fora do sistema."""
+    lowered = (name or "").lower()
+    if not lowered or lowered in _NON_GAME_PROCESSES:
+        return False
+    if exe:
+        system_root = (os.environ.get("SystemRoot") or r"C:\Windows").lower()
+        if exe.lower().startswith(system_root):
+            return False
+    return True
+
+
+def gaming_status() -> dict:
+    """Jogo em primeiro plano (heurística) + métricas ao vivo.
+
+    Também amostra a sessão ativa, se houver (CPU/RAM).
+    """
+    pid = foreground_pid()
+    game = None
+    if pid:
+        try:
+            proc = psutil.Process(pid)
+            name = proc.name()
+            exe = _safe(lambda: proc.exe())
+            if _is_game_process(name, exe):
+                game = {"pid": pid, "name": name, "exe": exe}
+        except psutil.Error:
+            game = None
+    cpu = float(psutil.cpu_percent(interval=0.2))
+    ram = float(psutil.virtual_memory().percent)
+    if _GAME_SESSION["active"]:
+        _GAME_SESSION["cpu"].append(cpu)
+        _GAME_SESSION["ram"].append(ram)
+        _GAME_SESSION["cpu"] = _GAME_SESSION["cpu"][-600:]
+        _GAME_SESSION["ram"] = _GAME_SESSION["ram"][-600:]
+    return {
+        "game": game,
+        "detected": game is not None,
+        "cpu_percent": cpu,
+        "ram_percent": ram,
+        "session_active": _GAME_SESSION["active"],
+        "session_samples": len(_GAME_SESSION["cpu"]),
+        "timestamp": time.time(),
+        "error": None,
+    }
+
+
+def gaming_session(action: str) -> dict:
+    """Inicia/encerra a sessão de monitoramento e devolve o relatório."""
+    global _GAME_SESSION
+    action = str(action or "status").lower()
+    if action == "start":
+        pid = foreground_pid()
+        name = None
+        if pid:
+            try:
+                name = psutil.Process(pid).name()
+            except psutil.Error:
+                name = None
+        _GAME_SESSION = {"active": True, "name": name or "jogo",
+                         "started": time.time(), "cpu": [], "ram": []}
+        return {"ok": True, "active": True, "name": _GAME_SESSION["name"],
+                "message": f"Monitorando: {_GAME_SESSION['name']}. Jogue e depois pare para ver o relatório."}
+    if action == "stop":
+        session = _GAME_SESSION
+        _GAME_SESSION = {"active": False, "name": None, "started": None,
+                         "cpu": [], "ram": []}
+        if not session["active"]:
+            return {"ok": False, "active": False,
+                    "message": "Nenhuma sessão ativa para encerrar."}
+        cpu = session["cpu"] or [0.0]
+        ram = session["ram"] or [0.0]
+        duration = int(time.time() - (session["started"] or time.time()))
+        cpu_avg = sum(cpu) / len(cpu)
+        ram_avg = sum(ram) / len(ram)
+        return {
+            "ok": True,
+            "active": False,
+            "name": session["name"],
+            "duration_seconds": duration,
+            "samples": len(session["cpu"]),
+            "cpu_avg": round(cpu_avg, 1),
+            "cpu_max": round(max(cpu), 1),
+            "ram_avg": round(ram_avg, 1),
+            "ram_max": round(max(ram), 1),
+            "message": (
+                f"Sessão de {session['name']}: {duration}s, {len(session['cpu'])} amostra(s) - "
+                f"CPU média {cpu_avg:.0f}% (máx {max(cpu):.0f}%), "
+                f"RAM média {ram_avg:.0f}% (máx {max(ram):.0f}%)."
+            ),
+        }
+    return {"ok": True, "active": _GAME_SESSION["active"],
+            "name": _GAME_SESSION["name"], "samples": len(_GAME_SESSION["cpu"])}
+
+
+# ---------------------------------------------------------------------------
 # Discos e processos
 # ---------------------------------------------------------------------------
 @dataclass

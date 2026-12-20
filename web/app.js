@@ -121,6 +121,7 @@ const state = {
   estimateTarget: null,
   gameCaptureTimer: null,
   gpu: { running: false, mode: null, raf: 0, startTime: 0, lastSecond: 0, fpsHistory: [], frameTimes: [], program: null, gl: null, uniforms: {}, renderer: '' },
+  gaming: { timer: null, active: false },
 };
 
 const PAGE_META = {
@@ -170,7 +171,7 @@ const PAGE_LOADERS = {
     loadOllamaModels();
     loadUpdateCache();
   },
-  jogos: loadJogos,
+  jogos: () => { loadJogos(); loadGaming(); },
   melhoria: loadMelhoria,
   benchmark: loadBenchmark,
 };
@@ -1563,6 +1564,12 @@ async function runAction(name, button) {
       if (settings.confirm_destructive && !window.confirm(CONFIRMS.clean_browser_cache(selected))) return;
       return invoke(name, [selected], { reload: loadBrowserCache });
     }
+    case 'gaming_refresh':
+      return loadGaming();
+    case 'gaming_session_start':
+      return gamingSession('start');
+    case 'gaming_session_stop':
+      return gamingSession('stop');
     case 'reanalyze': {
       const result = await invoke(name, []);
       if (result) state.lastScore = null;
@@ -2255,6 +2262,59 @@ function browserCacheRow(item) {
     <span><strong>${esc(item.browser)}</strong> <em class="muted">${fmtBytes(item.size)} · ${item.files} arquivo(s)</em></span>
     <label class="browser-check"><input type="checkbox" data-browser="${esc(item.browser)}" checked> limpar</label>
   </div>`;
+}
+
+async function loadGaming() {
+  if (!state.api) return;
+  try {
+    const status = await state.api.gaming_status();
+    renderGaming(status);
+  } catch (error) {
+    setText('gaming-chip', 'indisponível');
+  }
+}
+
+function renderGaming(status) {
+  if (!status || status.error) {
+    setText('gaming-chip', 'indisponível');
+    return;
+  }
+  const game = status.game;
+  setText('gaming-game', game ? `${game.name} (PID ${game.pid})` : 'nenhum detectado');
+  setText('gaming-cpu', typeof status.cpu_percent === 'number' ? `${status.cpu_percent.toFixed(0)}%` : '–');
+  setText('gaming-ram', typeof status.ram_percent === 'number' ? `${status.ram_percent.toFixed(0)}%` : '–');
+  setText('gaming-chip', status.session_active ? `gravando · ${status.session_samples} amostra(s)` : 'parado');
+}
+
+async function gamingSession(action) {
+  if (!state.api) return;
+  if (action === 'start') {
+    const result = await state.api.gaming_session('start');
+    if (result?.ok) {
+      state.gaming.active = true;
+      if (!state.gaming.timer) {
+        state.gaming.timer = setInterval(() => loadGaming(), 3000);
+      }
+      toast(result.message || 'Monitoramento iniciado.');
+    } else if (result?.message) {
+      toast(result.message, 'error');
+    }
+    loadGaming();
+    return;
+  }
+  if (state.gaming.timer) {
+    clearInterval(state.gaming.timer);
+    state.gaming.timer = null;
+  }
+  state.gaming.active = false;
+  const report = await state.api.gaming_session('stop');
+  if (report?.ok) {
+    toast(report.message || 'Sessão encerrada.');
+    setText('gaming-report', report.message || '');
+  } else if (report?.message) {
+    toast(report.message, 'error');
+  }
+  loadGaming();
 }
 
 function adapterRow(adapter) {

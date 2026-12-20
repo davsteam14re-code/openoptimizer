@@ -5,12 +5,26 @@ continuar daqui.
 
 ## Estado atual
 
-- Versão: **2.14.0** (`APP_VERSION` em `app.py`)
+- Versão: **2.15.0** (`APP_VERSION` em `app.py`)
 - Repositório: `davsteam14re-code/openoptimizer` (remoto `origin`)
 - Cópia local: `C:\Users\nunes\OneDrive\Documentos\Projeto Padrão\otimizador-pc`
 - Autoteste: `python app.py --selftest` → **OK** (exit 0) após as mudanças abaixo
 
 ## Fases concluídas
+
+### Fase 7 (v1) — Modo jogo com monitoramento e relatório (v2.15.0)
+
+- `backend.gaming_status()`: detecta o app em primeiro plano por heurística
+  (`_is_game_process`: fora da lista de não-jogos e fora de C:\Windows) e mede
+  CPU/RAM; amostra a sessão ativa quando existe.
+- `backend.gaming_session("start"/"stop")`: sessão em memória com até 600
+  amostras e relatório de CPU/RAM média e máxima + duração; parar sem sessão
+  é recusado.
+- API `gaming_status` / `gaming_session` em `app.py`.
+- UI: cartão "Modo jogo (monitor)" na página Jogos com jogo detectado,
+  CPU/RAM ao vivo, iniciar/parar/medir agora e o relatório no fim.
+- Autoteste: detecção tolerante (nenhum jogo aberto = ok), ciclo
+  iniciar → amostrar → parar → recusa de segunda parada.
 
 ### Fases 10/11 (v1) + 5 (v1) — cache de navegadores e módulo CPU (v2.14.0)
 
@@ -175,18 +189,17 @@ continuar daqui.
 
 ## Próxima tarefa exata
 
-**Otimizador de jogos v1** (Fase 7 do directive):
+**Diagnóstico de rede v2** (Fase 12 do directive):
 
-1. Backend: `gaming_status()` - detecta jogo em primeiro plano (janela visível
-   com nome de processo diferente de navegador/explorer) e mede CPU/RAM/GPU
-   durante o jogo (reusar cpu_info/gpu_utilization/memory_info).
-2. Perfis de jogo (presets seguros): "Turbo" (RAM + energia + Game Mode -
-   reusar o que já existe), "Só monitorar" (nada alterado) e
-   "Restaurar padrão" (central de restauração).
-3. UI: cartão "Modo jogo" na página Jogos com o jogo detectado, métricas ao
-   vivo e botões de perfil.
-4. Relatório simples ao encerrar: média/máx de CPU e RAM durante a sessão.
-5. Autoteste com processo mockado (sem abrir jogo de verdade).
+1. Backend: teste de perda de pacotes (ICMP via `ping` do sistema com N
+   amostras, contando respostas perdidas) e jitter; tolerante a bloqueio
+   de ICMP (mostra o motivo real).
+2. Histórico curto em memória dos últimos testes com média/mín/máx.
+3. Recomendações contextuais honestas (DNS lento, perda alta, servidor
+   distante etc.) sem prometer redução de ping.
+4. UI: cartão na página Rede com botões de teste, barra de progresso e
+   histórico.
+5. Autoteste com alvo local (127.0.0.1) e alvo inválido recusado.
 6. `python app.py --selftest`.
 
 ## Pendências maiores (do directive)

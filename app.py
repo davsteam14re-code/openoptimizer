@@ -32,7 +32,7 @@ import backend
 
 APP_NAME = "Open"
 APP_SUBTITLE = "Otimizador do Notebook"
-APP_VERSION = "2.14.0"
+APP_VERSION = "2.15.0"
 
 # Validade do cache das medições demoradas (segundos). O dashboard é
 # consultado a cada ~2 s, então medir tudo a cada chamada seria desperdício.
@@ -565,6 +565,24 @@ class API:
             return {"ok": False, "message": message}
         finally:
             self._end_action("clean_browser_cache")
+
+    def gaming_status(self) -> dict:
+        """Jogo em primeiro plano (heurística) e métricas ao vivo."""
+        try:
+            return backend.gaming_status()
+        except Exception as exc:
+            return {"detected": False, "error": str(exc)}
+
+    def gaming_session(self, action) -> dict:
+        """Inicia/encerra a sessão de monitoramento do modo jogo."""
+        try:
+            result = backend.gaming_session(str(action or "status"))
+            if result.get("message"):
+                self._add_log("OK" if result.get("ok") else "INFO",
+                              result["message"])
+            return result
+        except Exception as exc:
+            return {"ok": False, "message": f"Falha na sessão de jogo: {exc}"}
 
     def auto_optimize_plan(self) -> dict:
         """Plano de otimização automática (somente leitura, nada é aplicado)."""
@@ -2409,6 +2427,23 @@ def run_selftest() -> int:
             "  ações válidas: "
             f"{all(rec['action'] in backend.AUTO_ACTIONS for rec in plan['recommendations'])}"
         )
+    except Exception as exc:
+        failures += 1
+        print(f"  ERRO: {exc}")
+
+    print("\nModo jogo (monitoramento - nada é aberto):")
+    try:
+        status = backend.gaming_status()
+        game = status.get("game") or {}
+        print(f"  jogo em primeiro plano: {game.get('name') or 'nenhum detectado'}")
+        print(f"  CPU {status['cpu_percent']}% | RAM {status['ram_percent']}%")
+        started = backend.gaming_session("start")
+        print(f"  sessão: {started['message']}")
+        backend.gaming_status()
+        stopped = backend.gaming_session("stop")
+        print(f"  relatório: {stopped['message']}")
+        again = backend.gaming_session("stop")
+        print(f"  parar sem sessão recusado: {again['ok'] is False}")
     except Exception as exc:
         failures += 1
         print(f"  ERRO: {exc}")
